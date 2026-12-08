@@ -386,3 +386,26 @@ form > .primary { width: 100%; margin-top: 18px; padding-block: 13px; }
   .review-cols { grid-template-columns: 1fr; }
   .capsule-meta .habit-name { margin-left: 0; }
 }
+
+/* ── 表示ユーザーとみんなの挑戦 ───────────── */
+.platform-masthead { flex-wrap: wrap; }
+.viewer-picker { max-width: min(100%, 22em); overflow-wrap: anywhere; }
+.viewer-picker label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.viewer-picker select { width: auto; max-width: 100%; padding: 4px 10px; }
+.viewer-picker .detail { margin-top: 4px; }
+.discover-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 20px; margin-bottom: 20px; }
+.discover-filters label { min-width: 0; margin: 0; }
+.discover-filters .segmented { flex-wrap: wrap; }
+.challenge-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 14px; }
+.challenge-card { display: grid; align-content: start; gap: 8px; padding: 20px; border-radius: var(--r-sheet); background: var(--glass); overflow-wrap: anywhere; }
+.challenge-card h3 { font: 700 var(--t-xl)/1.35 var(--font-display); }
+.platform-badge { display: inline-flex; align-items: center; padding: 0 8px; border: 1px solid var(--frost-deep); border-radius: var(--r-pill); }
+.platform-actions { flex-wrap: wrap; }
+.challenge-actions { display: flex; gap: 8px; margin-top: 8px; }
+.feed-list { list-style: none; padding: 0; margin-top: 14px; }
+.feed-list li { display: flex; align-items: baseline; gap: 16px; padding-block: 12px; border-top: 1px solid var(--frost-deep); overflow-wrap: anywhere; }
+.feed-list time { flex: none; font-size: var(--t-xs); color: var(--slate); }
+.visibility-options { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 14px 0; padding: 0; border: 0; }
+.visibility-options legend { font-size: var(--t-xs); font-weight: 700; }
+.visibility-options label { display: flex; align-items: center; margin: 4px 0; }
+.visibility-options input { width: auto; accent-color: var(--ink); }

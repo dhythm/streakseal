@@ -8,6 +8,14 @@ function command<Args extends unknown[], Result>(
   return (...args: Args) => transact((data) => select(domain(data))(...args));
 }
 const store = {
+  users: command((store) => store.users),
+  switchUser: command((store) => store.switchUser),
+  discover: command((store) => store.discover),
+  cheer: command((store) => store.cheer),
+  follow: command((store) => store.follow),
+  unfollow: command((store) => store.unfollow),
+  feed: command((store) => store.feed),
+  setHabitVisibility: command((store) => store.setHabitVisibility),
   state: command((store) => store.state),
   exportData: command((store) => store.exportData),
   importData: command((store) => store.importData),

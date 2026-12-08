@@ -1,0 +1,189 @@
+import {
+  categories,
+  type DiscoverItem,
+  type FeedData,
+  type FeedItem,
+} from '../lib/types';
+import { dateLabel, frequency } from './labels';
+import type { Action } from './ui-types';
+
+export type DiscoverFilters = {
+  q: string;
+  frequency: string;
+  category: string;
+};
+
+function Challenge({ item, action }: { item: DiscoverItem; action: Action }) {
+  const [freq, unit, period] = frequency[item.frequency];
+  const active = item.status === 'active';
+  return (
+    <article className="challenge-card">
+      <p className="detail">{item.owner.name}さんの挑戦</p>
+      <h3>{item.name}</h3>
+      <div className="habit-sub">
+        <span className="freq platform-badge">{freq}</span>
+        <span className="platform-badge">{item.category}</span>
+        <span className={`status ${active ? 'is-on' : 'is-off'}`}>
+          {active ? '継続中' : '途切れた'}
+        </span>
+      </div>
+      <p>
+        現在の連続記録：{item.currentStreak}
+        {unit}
+      </p>
+      <p className="detail">
+        {period}は{item.checkedCurrentPeriod ? 'チェック済み' : '未チェック'} ・
+        応援 {item.cheerCount}
+      </p>
+      <div className="challenge-actions platform-actions">
+        <button
+          className="ink"
+          disabled={item.cheeredByMe}
+          onClick={() =>
+            action(`habits/${item.habitId}/cheer`, {}, '応援しました')
+          }
+        >
+          {item.cheeredByMe ? '応援しました' : '応援する'}
+        </button>
+        <button
+          className="quiet"
+          aria-pressed={item.followedByMe}
+          onClick={() =>
+            action(
+              `users/${item.owner.id}/${item.followedByMe ? 'unfollow' : 'follow'}`,
+              {},
+              item.followedByMe ? 'フォローを解除しました' : 'フォローしました',
+            )
+          }
+        >
+          {item.followedByMe ? 'フォロー中' : 'フォローする'}
+        </button>
+      </div>
+    </article>
+  );
+}
+
+export function Discover({
+  filters,
+  changeFilters,
+  items,
+  error,
+  action,
+}: {
+  filters: DiscoverFilters;
+  changeFilters: (filters: DiscoverFilters) => void;
+  items: DiscoverItem[] | null;
+  error: boolean;
+  action: Action;
+}) {
+  return (
+    <section id="discover" className="section">
+      <div className="sectionhead">
+        <h2>みんなの挑戦</h2>
+      </div>
+      <div className="discover-filters">
+        <label>
+          キーワード
+          <input
+            type="search"
+            value={filters.q}
+            placeholder="習慣や名前で検索"
+            onChange={(event) =>
+              changeFilters({ ...filters, q: event.target.value })
+            }
+          />
+        </label>
+        <div role="group" aria-label="頻度" className="segmented">
+          {['', 'daily', 'weekly', 'monthly'].map((key) => (
+            <button
+              key={key}
+              aria-pressed={filters.frequency === key}
+              onClick={() => changeFilters({ ...filters, frequency: key })}
+            >
+              {key ? frequency[key as DiscoverItem['frequency']][0] : 'すべて'}
+            </button>
+          ))}
+        </div>
+        <label>
+          カテゴリ
+          <select
+            value={filters.category}
+            onChange={(event) =>
+              changeFilters({ ...filters, category: event.target.value })
+            }
+          >
+            <option value="">すべて</option>
+            {categories.map((category) => (
+              <option key={category}>{category}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {error ? (
+        <p className="empty">
+          挑戦を読み込めませんでした。
+          <button className="quiet" onClick={() => changeFilters(filters)}>
+            再読み込み
+          </button>
+        </p>
+      ) : items?.length === 0 ? (
+        <p className="empty">
+          条件に合う挑戦はありません。別の条件で探してみましょう。
+        </p>
+      ) : (
+        <div className="challenge-grid">
+          {items?.map((item) => (
+            <Challenge key={item.habitId} item={item} action={action} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function FeedEntry({ item }: { item: FeedItem }) {
+  return (
+    <li>
+      <time dateTime={item.date}>{dateLabel(item.date)}</time>
+      <div>
+        <small className="detail">{item.userName}さんの挑戦</small>
+        <p>{item.text}</p>
+      </div>
+    </li>
+  );
+}
+
+export function Feed({ data }: { data: FeedData | null }) {
+  return (
+    <section id="feed" className="section">
+      <div className="sectionhead">
+        <h2>近況</h2>
+      </div>
+      {data &&
+        (data.following.length ? (
+          <>
+            <p className="detail">
+              フォロー中：{data.following.map((user) => user.name).join('、')}
+            </p>
+            {data.items.length ? (
+              <ol className="feed-list">
+                {data.items.map((item, index) => (
+                  <FeedEntry
+                    key={`${item.habitId}-${item.type}-${item.date}-${index}`}
+                    item={item}
+                  />
+                ))}
+              </ol>
+            ) : (
+              <p className="empty">フォロー中の人の近況はまだありません。</p>
+            )}
+          </>
+        ) : (
+          <p className="empty">
+            まだ誰もフォローしていません。<a href="#discover">みんなの挑戦</a>
+            からフォローしてみましょう。
+          </p>
+        ))}
+    </section>
+  );
+}

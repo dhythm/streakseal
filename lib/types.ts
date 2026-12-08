@@ -1,5 +1,66 @@
 export type Frequency = 'daily' | 'weekly' | 'monthly';
+export type Visibility = 'public' | 'private';
+export type Category = '運動' | '学習' | '生活' | '仕事' | '創作' | 'その他';
+export const categories: Category[] = [
+  '運動',
+  '学習',
+  '生活',
+  '仕事',
+  '創作',
+  'その他',
+];
+export interface User {
+  id: string;
+  name: string;
+  bio: string;
+}
+export interface Cheer {
+  habitId: string;
+  fromUserId: string;
+  date: string;
+}
+export interface Follow {
+  followerId: string;
+  followeeId: string;
+}
+export interface UserSummary extends User {
+  isCurrent: boolean;
+  publicHabits: number;
+  followers: number;
+  following: number;
+  followedByMe: boolean;
+}
+export interface DiscoverItem {
+  habitId: string;
+  name: string;
+  frequency: Frequency;
+  category: Category;
+  owner: Pick<User, 'id' | 'name'>;
+  status: 'active' | 'broken';
+  currentStreak: number;
+  maxStreak: number;
+  checkedCurrentPeriod: boolean;
+  cheerCount: number;
+  cheeredByMe: boolean;
+  followedByMe: boolean;
+}
+export interface FeedItem {
+  date: string;
+  userId: string;
+  userName: string;
+  type: 'started' | 'opened' | 'cheered';
+  habitId: string;
+  habitName: string;
+  text: string;
+}
+export interface FeedData {
+  following: UserSummary[];
+  items: FeedItem[];
+}
 export interface Habit {
+  ownerId: string;
+  visibility: Visibility;
+  category: Category;
   id: string;
   name: string;
   frequency: Frequency;
@@ -52,6 +113,10 @@ export interface SupportRequest {
 }
 export type PeriodRecords = Record<string, Set<string>>;
 export interface Database {
+  users: User[];
+  currentUserId: string;
+  follows: Follow[];
+  cheers: Cheer[];
   dayOffset: number;
   settledDate: string;
   habits: Habit[];
@@ -68,7 +133,7 @@ type RecordKey = 'checkins' | 'freezes' | 'prechecks';
 export type Backup = Omit<Database, RecordKey> &
   Record<RecordKey, Record<string, string[]>> & {
     app: 'streakseal';
-    version: 1;
+    version: 2;
     exportedAt: string;
   };
 export interface HistoryEntry {
@@ -87,9 +152,10 @@ type HabitStatus =
   | { status: 'active'; brokePeriod: null };
 export type HabitView = Pick<
   Habit,
-  'id' | 'name' | 'frequency' | 'createdDate'
+  'id' | 'name' | 'frequency' | 'createdDate' | 'visibility' | 'category'
 > &
   HabitStatus & {
+    cheerCount: number;
     archived: boolean;
     currentStreak: number;
     maxStreak: number;

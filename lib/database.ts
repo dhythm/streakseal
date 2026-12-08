@@ -3,6 +3,7 @@ import { getTableColumns, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { drizzle, type PgliteDatabase } from 'drizzle-orm/pglite';
 import { initialData } from './domain';
+import { defaultUsers } from './seed';
 import * as schema from './schema';
 import type { Capsule, Database, PeriodRecords } from './types';
 
@@ -23,7 +24,20 @@ async function load(tx: Transaction): Promise<Database> {
   const habits = (
     await tx.select().from(schema.habits).orderBy(schema.habits.position)
   ).map(
-    ({ id, name, createdDate, frequency, archived, freezeGrantStreaks }) => ({
+    ({
+      id,
+      name,
+      createdDate,
+      frequency,
+      archived,
+      freezeGrantStreaks,
+      ownerId,
+      visibility,
+      category,
+    }): Database['habits'][number] => ({
+      ownerId: ownerId ?? 'me',
+      visibility: visibility ?? 'public',
+      category: category ?? 'その他',
       id,
       name,
       createdDate,
@@ -118,7 +132,32 @@ async function load(tx: Transaction): Promise<Database> {
     capsuleId,
     ...(status !== null && { status }),
   }));
+  const users = await tx
+    .select({
+      id: schema.users.id,
+      name: schema.users.name,
+      bio: schema.users.bio,
+    })
+    .from(schema.users)
+    .orderBy(schema.users.position);
+  if (!users.length) {
+    users.push(...defaultUsers());
+    await tx
+      .insert(schema.users)
+      .values(users.map((user, position) => ({ ...user, position })));
+  }
   return {
+    users,
+    currentUserId:
+      typeof state.currentUserId === 'string' ? state.currentUserId : 'me',
+    follows: await tx
+      .select()
+      .from(schema.follows)
+      .orderBy(schema.follows.followerId, schema.follows.followeeId),
+    cheers: await tx
+      .select()
+      .from(schema.cheers)
+      .orderBy(schema.cheers.habitId, schema.cheers.fromUserId),
     dayOffset: state.dayOffset,
     settledDate: state.settledDate,
     habits,
@@ -140,6 +179,9 @@ function rows(data: Database) {
     items.map((item, index) => ({ ...item, position: index - items.length }));
   return {
     habits: ordered(data.habits),
+    users: ordered(data.users),
+    follows: data.follows,
+    cheers: data.cheers,
     capsules: ordered(data.capsules),
     supportRequests: newestFirst(data.supportRequests),
     checkins: data.habits.flatMap(({ id: habitId }) =>
@@ -162,6 +204,7 @@ function rows(data: Database) {
     gachaHistory: newestFirst(data.gachaLog),
     appState: [
       { key: 'dayOffset', value: data.dayOffset },
+      { key: 'currentUserId', value: data.currentUserId },
       { key: 'settledDate', value: data.settledDate },
     ],
   };
@@ -202,12 +245,27 @@ async function sync<Table extends PgTable>(
           sql`${sql.identifier(col.name)} = excluded.${sql.identifier(col.name)}`,
       );
     await tx.execute(
-      sql`insert into ${table} select * from jsonb_populate_recordset(null::${table}, ${JSON.stringify(changed)}::jsonb) on conflict (${sql.join(keyColumns, sql`, `)}) do update set ${sql.join(updates, sql`, `)}`,
+      sql`insert into ${table} select * from jsonb_populate_recordset(null::${table}, ${JSON.stringify(changed)}::jsonb) on conflict (${sql.join(keyColumns, sql`, `)}) ${updates.length ? sql`do update set ${sql.join(updates, sql`, `)}` : sql`do nothing`}`,
     );
   }
 }
 
 async function save(tx: Transaction, before: Rows | undefined, after: Rows) {
+  await sync(tx, schema.users, ['id'], before?.users ?? [], after.users);
+  await sync(
+    tx,
+    schema.follows,
+    ['followerId', 'followeeId'],
+    before?.follows ?? [],
+    after.follows,
+  );
+  await sync(
+    tx,
+    schema.cheers,
+    ['habitId', 'fromUserId'],
+    before?.cheers ?? [],
+    after.cheers,
+  );
   await sync(tx, schema.habits, ['id'], before?.habits ?? [], after.habits);
   await sync(
     tx,

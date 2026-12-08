@@ -1,8 +1,18 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import seed from './seed';
+import { categories } from './types';
 import { object } from './validation';
 import type {
   CapsuleView,
+  Category,
+  Visibility,
+  User,
+  UserSummary,
+  DiscoverItem,
+  FeedData,
+  FeedItem,
+  Cheer,
+  Follow,
   HabitView,
   Report,
   DashboardData,
@@ -23,6 +33,10 @@ import type {
 type Input = Record<string, unknown>;
 
 const DAY = 86400000;
+const isCategory = (value: unknown): value is Category =>
+  categories.some((category) => category === value);
+const isVisibility = (value: unknown): value is Visibility =>
+  value === 'public' || value === 'private';
 const isFrequency = (value: unknown): value is Frequency =>
   typeof value === 'string' && Object.hasOwn(choices, value);
 const choices = {
@@ -137,6 +151,26 @@ export function domain(db: Database) {
       nearLimit,
     };
   }
+  const currentUser = () => byId(db.users, db.currentUserId);
+  const ownedHabits = () =>
+    db.habits.filter((habit) => habit.ownerId === db.currentUserId);
+  const ownedHabitIds = () => new Set(ownedHabits().map((habit) => habit.id));
+  function ownHabit(id: unknown) {
+    const habit = byId(db.habits, id);
+    if (habit.ownerId !== db.currentUserId)
+      fail(403, '自分の挑戦にだけ操作できます。');
+    return habit;
+  }
+  function visibilityOf(value: unknown) {
+    if (!isVisibility(value)) fail(400, '公開範囲が正しくありません。');
+    return value;
+  }
+  function categoryOf(value: unknown) {
+    if (!isCategory(value)) fail(400, 'カテゴリが正しくありません。');
+    return value;
+  }
+  const cheerCount = (id: string) =>
+    db.cheers.filter((cheer) => cheer.habitId === id).length;
   function gachaHistory(): DashboardData['history'] {
     return db.gachaLog.slice(0, 20);
   }
@@ -241,7 +275,13 @@ export function domain(db: Database) {
     const today = state().today;
     const records = history(habit, habit.createdDate, today, true);
     const timeline = habitTimeline(habit, records);
-    return { ...habitViewAt(habit, today, records), timeline };
+    return {
+      ...habitViewAt(habit, today, records),
+      timeline,
+      visibility: habit.visibility,
+      category: habit.category,
+      cheerCount: cheerCount(habit.id),
+    };
   }
   function habitViewAt(
     habit: Habit,
@@ -347,6 +387,13 @@ export function domain(db: Database) {
     const habit: Habit = {
       id: randomUUID(),
       name,
+      ownerId: currentUser().id,
+      visibility: visibilityOf(
+        input.visibility === undefined ? 'public' : input.visibility,
+      ),
+      category: categoryOf(
+        input.category === undefined ? 'その他' : input.category,
+      ),
       frequency,
       archived: false,
       createdDate: state().today,
@@ -360,21 +407,34 @@ export function domain(db: Database) {
     return habitView(habit);
   }
   function habits() {
-    return db.habits.map(habitView);
+    return ownedHabits().map(habitView);
+  }
+  function setHabitVisibility(id: string, visibility: unknown) {
+    const habit = ownHabit(id);
+    habit.visibility = visibilityOf(visibility);
+    return habitView(habit);
   }
   function setHabitArchived(id: string, archived: boolean) {
-    const habit = byId(db.habits, id);
+    const habit = ownHabit(id);
     habit.archived = archived;
     return habitView(habit);
   }
   function moveHabit(id: string, direction: unknown) {
     const rows = db.habits;
-    const index = rows.indexOf(byId(rows, id));
+    const habit = ownHabit(id);
+    const index = rows.indexOf(habit);
     if (direction !== 'up' && direction !== 'down')
       fail(400, '移動方向は up または down を指定してください。');
-    const neighbor = index + (direction === 'up' ? -1 : 1);
-    if (neighbor >= 0 && neighbor < rows.length)
-      [rows[index], rows[neighbor]] = [rows[neighbor], rows[index]];
+    const step = direction === 'up' ? -1 : 1;
+    for (
+      let neighbor = index + step;
+      neighbor >= 0 && neighbor < rows.length;
+      neighbor += step
+    ) {
+      if (rows[neighbor].ownerId !== habit.ownerId) continue;
+      [rows[index], rows[neighbor]] = [rows[neighbor], habit];
+      break;
+    }
     return habits();
   }
   function grantStreakTicket(habit: Habit, streak: number, date?: string) {
@@ -394,7 +454,7 @@ export function domain(db: Database) {
     }
   }
   function checkin(id: string) {
-    const habit = byId(db.habits, id);
+    const habit = ownHabit(id);
     const key = periodKey(state().today, habit.frequency);
     if (db.checkins[id].has(key) || db.prechecks[id].has(key))
       return habitView(habit);
@@ -405,7 +465,7 @@ export function domain(db: Database) {
     return view;
   }
   function applyFreeze(id: string, periodKey?: unknown) {
-    const habit = byId(db.habits, id);
+    const habit = ownHabit(id);
     const today = state().today;
     if (!db.wallet.freeze) fail(400, 'お休み券がありません');
     const target = history(habit, habit.createdDate, today).find(
@@ -419,7 +479,7 @@ export function domain(db: Database) {
     return habitView(habit);
   }
   function advanceCheckin(id: string) {
-    const habit = byId(db.habits, id);
+    const habit = ownHabit(id);
     if (!db.wallet.advance) fail(400, '前倒しクリア券がありません。');
     if (habitView(habit).status === 'broken')
       fail(400, '継続中の習慣にだけ使えます');
@@ -439,6 +499,7 @@ export function domain(db: Database) {
   }
   function useHint(id: string) {
     const capsule = byId(db.capsules, id);
+    ownHabit(capsule.habitId);
     if (!db.wallet.hint) fail(400, 'ヒント券がありません。');
     if (
       !['letter', 'anniversary'].includes(capsule.kind) ||
@@ -451,7 +512,9 @@ export function domain(db: Database) {
     return capsuleView(capsule);
   }
   function createCapsule(input: Input) {
-    const habit = byId(db.habits, input.habitId);
+    return addCapsule(ownHabit(input.habitId), input);
+  }
+  function addCapsule(habit: Habit, input: Input) {
     const anniversary = Object.hasOwn(input, 'openOnDate');
     if (anniversary === Object.hasOwn(input, 'openAfterDays'))
       fail(400, '開封までの期間か記念日のいずれか一方を指定してください。');
@@ -496,10 +559,13 @@ export function domain(db: Database) {
     };
   }
   function supportRequests() {
-    return db.supportRequests.map(supportRequestView);
+    const ids = ownedHabitIds();
+    return db.supportRequests
+      .filter((item) => ids.has(item.habitId))
+      .map(supportRequestView);
   }
   function createSupportRequest({ habitId, note }: Input) {
-    const habit = byId(db.habits, habitId);
+    const habit = ownHabit(habitId);
     const request: SupportRequest = {
       token: randomBytes(12).toString('base64url'),
       habitId: habit.id,
@@ -516,9 +582,8 @@ export function domain(db: Database) {
     if (!request) fail(404, '応援リクエストが見つかりません。');
     if (request.status === 'fulfilled')
       fail(409, 'この依頼にはすでに応援が届いています。');
-    const capsule = createCapsule({
+    const capsule = addCapsule(byId(db.habits, request.habitId), {
       ...input,
-      habitId: request.habitId,
       authorType: 'supporter',
     });
     request.status = 'fulfilled';
@@ -527,6 +592,7 @@ export function domain(db: Database) {
   }
   function openCapsule(id: string) {
     const capsule = byId(db.capsules, id);
+    ownHabit(capsule.habitId);
     if (capsuleView(capsule).status !== 'openable')
       fail(409, 'このカプセルは開封できません。');
     capsule.openedDate = state().today;
@@ -572,11 +638,15 @@ export function domain(db: Database) {
       currentStreak: 0,
     };
     const openedCounts = new Map<string, number>();
-    const habitNames = new Map(
-      db.habits.map((habit) => [habit.id, habit.name]),
-    );
+    const mine = ownedHabits();
+    const habitNames = new Map(mine.map((habit) => [habit.id, habit.name]));
     const openedCapsules = db.capsules
-      .filter((item) => item.openedDate && inRange(item.openedDate))
+      .filter(
+        (item) =>
+          habitNames.has(item.habitId) &&
+          item.openedDate &&
+          inRange(item.openedDate),
+      )
       .map(({ habitId, title, openedDate }) => {
         openedCounts.set(habitId, (openedCounts.get(habitId) || 0) + 1);
         return {
@@ -589,7 +659,7 @@ export function domain(db: Database) {
         second.openedDate.localeCompare(first.openedDate),
       );
     totals.openedCapsules = openedCapsules.length;
-    const perHabit = db.habits.map((habit) => {
+    const perHabit = mine.map((habit) => {
       const { id, name, frequency, currentStreak, maxStreak, status } =
         habitViewAt(habit, endDate);
       const records = history(
@@ -616,6 +686,161 @@ export function domain(db: Database) {
     });
     return { range, startDate, endDate, totals, openedCapsules, perHabit };
   }
+  const published = (habit: Habit) =>
+    habit.visibility === 'public' && !habit.archived;
+  const followedByMe = (id: string) =>
+    db.follows.some(
+      (row) => row.followeeId === id && row.followerId === db.currentUserId,
+    );
+  const cheeredByMe = (id: string) =>
+    db.cheers.some(
+      (row) => row.habitId === id && row.fromUserId === db.currentUserId,
+    );
+  function userSummary(user: User): UserSummary {
+    return {
+      ...user,
+      isCurrent: user.id === db.currentUserId,
+      publicHabits: db.habits.filter(
+        (habit) => habit.ownerId === user.id && published(habit),
+      ).length,
+      followers: db.follows.filter((row) => row.followeeId === user.id).length,
+      following: db.follows.filter((row) => row.followerId === user.id).length,
+      followedByMe: followedByMe(user.id),
+    };
+  }
+  function users() {
+    return {
+      currentUserId: db.currentUserId,
+      users: db.users.map(userSummary),
+    };
+  }
+  function switchUser(userId: unknown) {
+    db.currentUserId = byId(db.users, userId).id;
+    return users();
+  }
+  function discover({
+    q,
+    frequency,
+    category,
+  }: {
+    q?: string;
+    frequency?: string;
+    category?: string;
+  } = {}): DiscoverItem[] {
+    if (frequency !== undefined && !isFrequency(frequency))
+      fail(400, '頻度が正しくありません。');
+    if (category !== undefined) categoryOf(category);
+    const term = q?.toLowerCase();
+    const { today } = state();
+    return db.habits
+      .filter(
+        (habit) =>
+          published(habit) &&
+          habit.ownerId !== db.currentUserId &&
+          (frequency === undefined || frequency === habit.frequency) &&
+          (category === undefined || category === habit.category),
+      )
+      .flatMap((habit) => {
+        const { id, name } = byId(db.users, habit.ownerId);
+        if (
+          term &&
+          ![habit.name, name, habit.category].some((value) =>
+            value.toLowerCase().includes(term),
+          )
+        )
+          return [];
+        const { status, currentStreak, maxStreak, checkedCurrentPeriod } =
+          habitViewAt(habit, today);
+        return [
+          {
+            habitId: habit.id,
+            name: habit.name,
+            frequency: habit.frequency,
+            category: habit.category,
+            owner: { id, name },
+            status,
+            currentStreak,
+            maxStreak,
+            checkedCurrentPeriod,
+            cheerCount: cheerCount(habit.id),
+            cheeredByMe: cheeredByMe(habit.id),
+            followedByMe: followedByMe(id),
+          },
+        ];
+      })
+      .sort(
+        (first, second) =>
+          second.currentStreak - first.currentStreak ||
+          second.cheerCount - first.cheerCount ||
+          first.name.localeCompare(second.name, 'ja'),
+      );
+  }
+  function cheer(habitId: string) {
+    const habit = byId(db.habits, habitId);
+    if (habit.ownerId === db.currentUserId)
+      fail(400, '自分の挑戦には応援できません。');
+    if (habit.visibility !== 'public')
+      fail(400, '公開中の挑戦にだけ応援できます。');
+    if (!cheeredByMe(habitId))
+      db.cheers.push({
+        habitId,
+        fromUserId: db.currentUserId,
+        date: state().today,
+      });
+    return { habitId, cheerCount: cheerCount(habitId), cheeredByMe: true };
+  }
+  function setFollowing(id: string, following: boolean) {
+    const user = byId(db.users, id);
+    if (id === db.currentUserId) fail(400, '自分はフォローできません。');
+    if (following && !followedByMe(id))
+      db.follows.push({ followerId: db.currentUserId, followeeId: id });
+    if (!following)
+      db.follows = db.follows.filter(
+        (row) => row.followerId !== db.currentUserId || row.followeeId !== id,
+      );
+    return userSummary(user);
+  }
+  function feed(): FeedData {
+    const following = db.users
+      .filter((user) => followedByMe(user.id))
+      .map(userSummary);
+    const items: FeedItem[] = [];
+    for (const habit of db.habits) {
+      const owner = following.find((user) => user.id === habit.ownerId);
+      if (!owner || !published(habit)) continue;
+      const event = (date: string, type: FeedItem['type'], text: string) =>
+        items.push({
+          date,
+          type,
+          text,
+          habitId: habit.id,
+          habitName: habit.name,
+          userId: owner.id,
+          userName: owner.name,
+        });
+      event(habit.createdDate, 'started', `「${habit.name}」を始めました`);
+      for (const capsule of db.capsules)
+        if (capsule.habitId === habit.id && capsule.openedDate)
+          event(
+            capsule.openedDate,
+            'opened',
+            `「${capsule.title}」を開封しました`,
+          );
+      for (const cheer of db.cheers)
+        if (cheer.habitId === habit.id)
+          event(
+            cheer.date,
+            'cheered',
+            `${byId(db.users, cheer.fromUserId).name}さんが「${habit.name}」を応援しました`,
+          );
+    }
+    return {
+      following,
+      items: items
+        .sort((first, second) => second.date.localeCompare(first.date))
+        .slice(0, 30),
+    };
+  }
   function exportData(): Backup {
     const exportedAt = state().today;
     const serialize = (records: PeriodRecords) =>
@@ -624,7 +849,7 @@ export function domain(db: Database) {
       );
     return structuredClone({
       app: 'streakseal',
-      version: 1,
+      version: 2,
       exportedAt,
       ...db,
       checkins: serialize(db.checkins),
@@ -641,9 +866,13 @@ export function domain(db: Database) {
       !Object.hasOwn(Object.prototype, value);
     if (!object(data) || data.app !== 'streakseal')
       fail(400, 'streakseal のバックアップを指定してください。');
-    if (data.version !== 1)
+    if (data.version !== 2)
       fail(400, 'バックアップのバージョンに対応していません。');
     const {
+      users,
+      follows,
+      cheers,
+      currentUserId = 'me',
       habits,
       capsules,
       wallet,
@@ -662,11 +891,43 @@ export function domain(db: Database) {
       ['spins', 'freeze', 'advance', 'hint'].every((key) => count(value[key]));
     if (!validWallet(wallet)) fail(400, 'チケットの所持数が正しくありません。');
     if (
+      !Array.isArray(users) ||
+      !users.every(
+        (user: unknown): user is User =>
+          object(user) &&
+          identifier(user.id) &&
+          typeof user.name === 'string' &&
+          typeof user.bio === 'string',
+      )
+    )
+      fail(400, 'ユーザーの形式が正しくありません。');
+    const userIds = new Set(users.map((user) => user.id));
+    const knownUser = (id: unknown): id is string =>
+      typeof id === 'string' && userIds.has(id);
+    if (userIds.size !== users.length || !knownUser(currentUserId))
+      fail(400, 'ユーザーIDが正しくありません。');
+    if (
+      !Array.isArray(follows) ||
+      !follows.every(
+        (row: unknown): row is Follow =>
+          object(row) &&
+          knownUser(row.followerId) &&
+          knownUser(row.followeeId) &&
+          row.followerId !== row.followeeId,
+      ) ||
+      new Set(follows.map((row) => `${row.followerId}:${row.followeeId}`))
+        .size !== follows.length
+    )
+      fail(400, 'フォローの形式が正しくありません。');
+    if (
       !Array.isArray(habits) ||
       !habits.every(
         (habit: unknown): habit is Habit =>
           object(habit) &&
           identifier(habit.id) &&
+          knownUser(habit.ownerId) &&
+          isVisibility(habit.visibility) &&
+          isCategory(habit.category) &&
           typeof habit.name === 'string' &&
           (habit.archived === undefined ||
             typeof habit.archived === 'boolean') &&
@@ -680,6 +941,20 @@ export function domain(db: Database) {
       fail(400, '習慣の形式が正しくありません。');
     const ids = new Set(habits.map((habit) => habit.id));
     if (ids.size !== habits.length) fail(400, '習慣のIDが重複しています。');
+    if (
+      !Array.isArray(cheers) ||
+      !cheers.every(
+        (row: unknown): row is Cheer =>
+          object(row) &&
+          typeof row.habitId === 'string' &&
+          ids.has(row.habitId) &&
+          knownUser(row.fromUserId) &&
+          date(row.date),
+      ) ||
+      new Set(cheers.map((row) => `${row.habitId}:${row.fromUserId}`)).size !==
+        cheers.length
+    )
+      fail(400, '応援の形式が正しくありません。');
     if (
       !Array.isArray(capsules) ||
       !capsules.every(
@@ -771,6 +1046,10 @@ export function domain(db: Database) {
     };
     const replacement = {
       ...structuredClone({
+        users,
+        follows,
+        cheers,
+        currentUserId,
         dayOffset,
         settledDate,
         habits,
@@ -791,12 +1070,25 @@ export function domain(db: Database) {
   }
   return {
     state,
+    users,
+    switchUser,
+    discover,
+    cheer,
+    feed,
+    setHabitVisibility,
+    follow: (id: string) => setFollowing(id, true),
+    unfollow: (id: string) => setFollowing(id, false),
     exportData,
     importData,
     habits,
     setHabitArchived,
     moveHabit,
-    capsules: () => db.capsules.map(capsuleView),
+    capsules: () => {
+      const ids = ownedHabitIds();
+      return db.capsules
+        .filter((item) => ids.has(item.habitId))
+        .map(capsuleView);
+    },
     report,
     createSupportRequest,
     supportRequests,

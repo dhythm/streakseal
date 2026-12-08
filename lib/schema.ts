@@ -8,10 +8,32 @@ import {
   primaryKey,
   text,
 } from 'drizzle-orm/pg-core';
-import type { Capsule, Database, Frequency, Prize, Ticket } from './types';
+import type {
+  Capsule,
+  Database,
+  Frequency,
+  Prize,
+  Ticket,
+  Visibility,
+  Category,
+} from './types';
 
 const position = () => integer().notNull();
+export const users = pgTable('users', {
+  id: text().primaryKey(),
+  position: position(),
+  name: text().notNull(),
+  bio: text().notNull(),
+});
+export const follows = pgTable(
+  'follows',
+  { followerId: text().notNull(), followeeId: text().notNull() },
+  (table) => [primaryKey({ columns: [table.followerId, table.followeeId] })],
+);
 export const habits = pgTable('habits', {
+  ownerId: text(),
+  visibility: text().$type<Visibility>(),
+  category: text().$type<Category>(),
   id: text().primaryKey(),
   position: position(),
   name: text().notNull(),
@@ -24,6 +46,11 @@ const habitId = () =>
   text()
     .notNull()
     .references(() => habits.id);
+export const cheers = pgTable(
+  'cheers',
+  { habitId: habitId(), fromUserId: text().notNull(), date: text().notNull() },
+  (table) => [primaryKey({ columns: [table.habitId, table.fromUserId] })],
+);
 export const checkins = pgTable(
   'checkins',
   {
@@ -88,6 +115,12 @@ export const appState = pgTable('app_state', {
 
 export const ddl = [
   sql`CREATE TABLE IF NOT EXISTS habits (id text PRIMARY KEY, position integer NOT NULL, name text NOT NULL, frequency text NOT NULL, "createdDate" text NOT NULL, archived boolean, "freezeGrantStreaks" jsonb NOT NULL)`,
+  sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS "ownerId" text`,
+  sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS visibility text`,
+  sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS category text`,
+  sql`CREATE TABLE IF NOT EXISTS users (id text PRIMARY KEY, position integer NOT NULL, name text NOT NULL, bio text NOT NULL)`,
+  sql`CREATE TABLE IF NOT EXISTS follows ("followerId" text NOT NULL, "followeeId" text NOT NULL, PRIMARY KEY ("followerId", "followeeId"))`,
+  sql`CREATE TABLE IF NOT EXISTS cheers ("habitId" text NOT NULL REFERENCES habits DEFERRABLE INITIALLY DEFERRED, "fromUserId" text NOT NULL, date text NOT NULL, PRIMARY KEY ("habitId", "fromUserId"))`,
   sql`CREATE TABLE IF NOT EXISTS checkins ("habitId" text NOT NULL REFERENCES habits DEFERRABLE INITIALLY DEFERRED, "periodKey" text NOT NULL, checked boolean NOT NULL, "viaFreeze" boolean NOT NULL, "viaAdvance" boolean NOT NULL, PRIMARY KEY ("habitId", "periodKey"))`,
   sql`CREATE TABLE IF NOT EXISTS capsules (id text PRIMARY KEY, "habitId" text NOT NULL REFERENCES habits DEFERRABLE INITIALLY DEFERRED, position integer NOT NULL, kind text NOT NULL, title text NOT NULL, body text NOT NULL, "createdDate" text NOT NULL, "openDate" text, "openedDate" text, "milestoneTarget" bigint, "authorType" text, "authorName" text NOT NULL, "hintRevealed" boolean, "targetDate" text, "onTrack" boolean)`,
   sql`CREATE TABLE IF NOT EXISTS wallet (id integer PRIMARY KEY CHECK (id = 1), spins bigint NOT NULL, "freeze" bigint NOT NULL, advance bigint NOT NULL, hint bigint NOT NULL)`,

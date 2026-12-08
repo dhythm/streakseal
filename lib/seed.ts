@@ -1,4 +1,19 @@
-import type { Habit, Capsule, Database, Frequency } from './types';
+import type {
+  Habit,
+  Capsule,
+  Database,
+  Frequency,
+  Category,
+  Visibility,
+  User,
+} from './types';
+export const defaultUsers = (): User[] => [
+  { id: 'me', name: '自分', bio: '継続の記録をつけています。' },
+  { id: 'miho', name: 'ミホ', bio: '読書と編み物が好きです。' },
+  { id: 'kenji', name: 'ケンジ', bio: '筋トレで体づくりをしています。' },
+  { id: 'aoi', name: 'あおい', bio: 'ピアノと日記を続けています。' },
+  { id: 'sora', name: 'そら', bio: '学習の記録をつけています。' },
+];
 export default function seed(
   today: string,
   addDays: (date: string, days: number) => string,
@@ -6,9 +21,30 @@ export default function seed(
   createMilestones: (habit: Habit) => Extract<Capsule, { kind: 'milestone' }>[],
 ): Database {
   const date = (days: number) => addDays(today, days);
+  const habit = (
+    id: string,
+    name: string,
+    ownerId: string,
+    frequency: Frequency,
+    days: number,
+    category: Category,
+    visibility: Visibility = 'public',
+  ): Habit => ({
+    id,
+    name,
+    ownerId,
+    frequency,
+    createdDate: date(days),
+    category,
+    visibility,
+    freezeGrantStreaks: [],
+  });
   const habits: Habit[] = [
     {
       id: 'run',
+      ownerId: 'me',
+      visibility: 'public',
+      category: '運動',
       name: 'ランニング',
       frequency: 'daily',
       createdDate: date(-40),
@@ -16,6 +52,9 @@ export default function seed(
     },
     {
       id: 'english',
+      ownerId: 'me',
+      visibility: 'public',
+      category: '学習',
       name: '英語の勉強',
       frequency: 'weekly',
       createdDate: date(-70),
@@ -23,11 +62,29 @@ export default function seed(
     },
     {
       id: 'early',
+      ownerId: 'me',
+      visibility: 'private',
+      category: '生活',
       name: '早起き',
       frequency: 'daily',
       createdDate: date(-30),
       freezeGrantStreaks: [],
     },
+    habit('miho-book', '読書', 'miho', 'daily', -25, '学習'),
+    habit('miho-knit', '編み物', 'miho', 'weekly', -35, '創作'),
+    habit('kenji-gym', '筋トレ', 'kenji', 'daily', -60, '運動'),
+    habit('aoi-piano', 'ピアノの練習', 'aoi', 'weekly', -49, '創作'),
+    habit('aoi-diary', '日記', 'aoi', 'daily', -20, '生活'),
+    habit('sora-study', 'プログラミング学習', 'sora', 'daily', -15, '学習'),
+    habit(
+      'sora-weight',
+      '体重を記録',
+      'sora',
+      'monthly',
+      -90,
+      '生活',
+      'private',
+    ),
   ];
   const checkins = Object.fromEntries(
     habits.map((habit) => [habit.id, new Set<string>()]),
@@ -45,6 +102,28 @@ export default function seed(
   checkins.english.delete(frozenWeek);
   freezes.english.add(frozenWeek);
   for (let days = -30; days < -10; days++) checkins.early.add(date(days));
+  for (const habit of habits.filter((item) => item.ownerId !== 'me')) {
+    if (habit.frequency === 'monthly') {
+      for (let offset = 1; offset <= 3; offset++) {
+        const month = new Date(`${today.slice(0, 7)}-01`);
+        month.setUTCMonth(month.getUTCMonth() - offset);
+        checkins[habit.id].add(periodKey(month.toISOString(), 'monthly'));
+      }
+    } else {
+      const end =
+        habit.id === 'kenji-gym'
+          ? today
+          : habit.id === 'aoi-diary'
+            ? date(-6)
+            : addDays(periodKey(today, habit.frequency), -1);
+      for (
+        let key = periodKey(habit.createdDate, habit.frequency);
+        key <= end;
+        key = addDays(key, habit.frequency === 'weekly' ? 7 : 1)
+      )
+        checkins[habit.id].add(key);
+    }
+  }
   const capsule = (
     id: string,
     habitId: string,
@@ -69,6 +148,20 @@ export default function seed(
   return {
     dayOffset: 0,
     settledDate: today,
+    users: defaultUsers(),
+    currentUserId: 'me',
+    follows: [
+      { followerId: 'me', followeeId: 'miho' },
+      { followerId: 'me', followeeId: 'kenji' },
+    ],
+    cheers: [
+      { habitId: 'run', fromUserId: 'miho', date: date(-2) },
+      { habitId: 'run', fromUserId: 'kenji', date: date(-1) },
+      { habitId: 'kenji-gym', fromUserId: 'me', date: date(-1) },
+      { habitId: 'miho-book', fromUserId: 'aoi', date: date(-2) },
+      { habitId: 'miho-book', fromUserId: 'me', date: date(0) },
+      { habitId: 'aoi-piano', fromUserId: 'sora', date: date(-3) },
+    ],
     habits,
     checkins,
     freezes,
@@ -134,7 +227,9 @@ export default function seed(
         .map((item) =>
           item.habitId === 'run' && item.milestoneTarget === 10
             ? { ...item, openedDate: date(-30) }
-            : item,
+            : item.habitId === 'miho-book' && item.milestoneTarget === 10
+              ? { ...item, openedDate: date(-3) }
+              : item,
         ),
     ],
   };

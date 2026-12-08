@@ -107,6 +107,11 @@ export function HabitCard({
           <h3>{habit.name}</h3>
           <p className="habit-sub">
             <span className="freq">{freq}</span>
+            <span className="platform-badge">{habit.category}</span>
+            {habit.visibility === 'private' && (
+              <span className="platform-badge">非公開</span>
+            )}
+            <span>応援 {habit.cheerCount}</span>
             <span className={`status ${active ? 'is-on' : 'is-off'}`}>
               {active ? '継続中' : `${dateLabel(habit.brokePeriod)}に途切れた`}
             </span>
@@ -200,7 +205,7 @@ export function HabitCard({
             )}
           </div>
         )}
-        <div className="habit-tools">
+        <div className="habit-tools platform-actions">
           <button
             className="icon-btn"
             data-move={habit.id}
@@ -220,6 +225,21 @@ export function HabitCard({
             onClick={() => move('down')}
           >
             <Icon name="down" />
+          </button>
+          <button
+            className="quiet"
+            onClick={() =>
+              perform(
+                'visibility',
+                {
+                  visibility:
+                    habit.visibility === 'public' ? 'private' : 'public',
+                },
+                '公開範囲を変更しました',
+              )
+            }
+          >
+            {habit.visibility === 'public' ? '非公開にする' : '公開する'}
           </button>
           <button
             className="quiet"

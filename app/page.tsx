@@ -4,8 +4,11 @@ import type {
   Backup,
   CapsuleView,
   DashboardData,
+  DiscoverItem,
+  FeedData,
   Prize,
   Report,
+  UserSummary,
 } from '../lib/types';
 import type { Preview, PrizeDisplay, ReviewState } from './ui-types';
 import { object } from '../lib/validation';
@@ -21,10 +24,12 @@ import {
 } from './cards';
 import { Dialogs } from './dialogs';
 import { dateLabel, prizeNames } from './labels';
+import { Discover, Feed, type DiscoverFilters } from './platform';
 import { Review } from './review';
 import { Wallet } from './wallet';
 
 type Range = Report['range'];
+type UsersData = { currentUserId: string; users: UserSummary[] };
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
@@ -71,13 +76,26 @@ function Heading({
 
 const sections = [
   ['#habits', '習慣'],
+  ['#discover', 'みんなの挑戦'],
   ['#capsules', 'カプセル'],
   ['#archive', '思い出'],
   ['#review', '振り返り'],
+  ['#feed', '近況'],
 ];
 
 export default function Dashboard() {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
+  const [usersData, setUsersData] = useState<UsersData | null>(null);
+  const [feed, setFeed] = useState<FeedData | null>(null);
+  const [items, setItems] = useState<DiscoverItem[] | null>(null);
+  const [discoverError, setDiscoverError] = useState(false);
+  const [filters, setFilters] = useState<DiscoverFilters>({
+    q: '',
+    frequency: '',
+    category: '',
+  });
+  const discoverFilters = useRef(filters);
+  const discoverRequest = useRef(0);
   const [notice, setNotice] = useState<{ message?: string; show?: boolean }>(
     {},
   );
@@ -125,25 +143,62 @@ export default function Dashboard() {
     [notify],
   );
 
+  const refreshDiscover = useCallback(
+    async (next = discoverFilters.current) => {
+      discoverFilters.current = next;
+      setFilters(next);
+      const request = ++discoverRequest.current;
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(next)) {
+        if (value) params.set(key, value);
+      }
+      try {
+        const result = await api<DiscoverItem[]>(`discover?${params}`);
+        if (request === discoverRequest.current) {
+          setItems(result);
+          setDiscoverError(false);
+        }
+      } catch {
+        if (request === discoverRequest.current) setDiscoverError(true);
+      }
+    },
+    [],
+  );
+
   const refresh = useCallback(async () => {
     const request = ++dashboardRequest.current;
-    const [state, habits, capsules, wallet, requests, history] =
-      await Promise.all([
-        api<DashboardData['state']>('state'),
-        api<DashboardData['habits']>('habits'),
-        api<DashboardData['capsules']>('capsules'),
-        api<DashboardData['wallet']>('wallet'),
-        api<DashboardData['requests']>('support-requests'),
-        api<DashboardData['history']>('gacha/history'),
-        refreshReview(),
-      ]);
-    if (request === dashboardRequest.current)
+    const [
+      state,
+      habits,
+      capsules,
+      wallet,
+      requests,
+      history,
+      users,
+      nextFeed,
+    ] = await Promise.all([
+      api<DashboardData['state']>('state'),
+      api<DashboardData['habits']>('habits'),
+      api<DashboardData['capsules']>('capsules'),
+      api<DashboardData['wallet']>('wallet'),
+      api<DashboardData['requests']>('support-requests'),
+      api<DashboardData['history']>('gacha/history'),
+      api<UsersData>('users'),
+      api<FeedData>('feed'),
+      refreshReview(),
+      refreshDiscover(),
+    ]);
+    if (request === dashboardRequest.current) {
       setDashboard({ state, habits, capsules, wallet, requests, history });
-  }, [refreshReview]);
+      setUsersData(users);
+      setFeed(nextFeed);
+    }
+  }, [refreshReview, refreshDiscover]);
 
   const invalidateRequests = useCallback(() => {
     ++dashboardRequest.current;
     ++reviewRequest.current;
+    ++discoverRequest.current;
   }, []);
   useEffect(() => {
     let mounted = true;
@@ -179,6 +234,26 @@ export default function Dashboard() {
     } finally {
       busy.current = false;
     }
+  }
+
+  function switchUser(userId: string) {
+    return action<UsersData>(
+      'users/current',
+      { userId },
+      '表示ユーザーを切り替えました',
+      (users) => {
+        invalidateRequests();
+        setUsersData(users);
+        setDashboard(null);
+        setFeed(null);
+        setItems(null);
+        setDiscoverError(false);
+        setReview({});
+        setPrize(null);
+        setThawing(null);
+        setPreview({ sequence: 0 });
+      },
+    );
   }
 
   async function spin() {
@@ -262,6 +337,9 @@ export default function Dashboard() {
     history = [],
   }: Partial<DashboardData> = dashboard || {};
   const active = habits.filter((habit) => !habit.archived);
+  const viewer = usersData?.users.find(
+    (user) => user.id === usersData.currentUserId,
+  );
   const archived = habits.filter((habit) => habit.archived);
   const byId = new Map(habits.map((habit) => [habit.id, habit]));
   const opened = capsules
@@ -348,7 +426,7 @@ export default function Dashboard() {
         </div>
       </div>
       <header className="masthead">
-        <div className="wrap masthead-in">
+        <div className="wrap masthead-in platform-masthead">
           <a className="brand" href="#top">
             <span className="brandmark">
               <Icon name="capsule" />
@@ -367,6 +445,23 @@ export default function Dashboard() {
               </a>
             ))}
           </nav>
+          <div className="viewer-picker">
+            <label>
+              表示ユーザー（デモ）
+              <select
+                value={usersData?.currentUserId ?? ''}
+                disabled={!usersData}
+                onChange={(event) => switchUser(event.target.value)}
+              >
+                {usersData?.users.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {viewer?.bio && <p className="detail">{viewer.bio}</p>}
+          </div>
         </div>
       </header>
       <main id="top" className="wrap">
@@ -456,6 +551,13 @@ export default function Dashboard() {
             </ul>
           </section>
         </section>
+        <Discover
+          filters={filters}
+          changeFilters={refreshDiscover}
+          items={items}
+          error={discoverError}
+          action={action}
+        />
         <section id="capsules" className="section">
           <Heading
             title="カプセル"
@@ -503,6 +605,7 @@ export default function Dashboard() {
           selectRange={(key) => !busy.current && refreshReview(key)}
           {...review}
         />
+        <Feed data={feed} />
         <div className="aside-sections">
           <section id="supportRequests" className="section">
             <Heading title="応援リクエスト">
@@ -568,6 +671,7 @@ export default function Dashboard() {
         {notice.message}
       </div>
       <Dialogs
+        key={usersData?.currentUserId}
         active={active}
         habits={habits}
         today={state?.today}

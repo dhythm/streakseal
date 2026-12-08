@@ -1,4 +1,5 @@
 import type { HabitView } from '../lib/types';
+import { categories } from '../lib/types';
 import type { Action, Preview } from './ui-types';
 import { useState, useRef, useEffect } from 'react';
 
@@ -223,6 +224,30 @@ export function Dialogs({
               <option value="monthly">毎月</option>
             </select>
           </label>
+          <label>
+            カテゴリ
+            <select name="category" defaultValue="その他">
+              {categories.map((category) => (
+                <option key={category}>{category}</option>
+              ))}
+            </select>
+          </label>
+          <fieldset className="visibility-options">
+            <legend>公開範囲</legend>
+            <label>
+              <input
+                type="radio"
+                name="visibility"
+                value="public"
+                defaultChecked
+              />
+              公開する
+            </label>
+            <label>
+              <input type="radio" name="visibility" value="private" />
+              非公開にする
+            </label>
+          </fieldset>
           <button className="primary">習慣を追加</button>
         </form>
       </dialog>

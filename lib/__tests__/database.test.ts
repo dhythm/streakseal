@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PGlite } from '@electric-sql/pglite';
 import { afterEach, expect, it, vi } from 'vitest';
 import { closeDatabase } from '../database';
 import store from '../store';
@@ -70,4 +71,54 @@ it('同時にチェックインしても同じ周期にスピンを二重付与�
   const before = await store.wallet();
   await Promise.all([store.checkin('run'), store.checkin('run')]);
   expect((await store.wallet()).spins).toBe(before.spins + 1);
+});
+
+it('DBを開き直しても選択したユーザーを保持する', async () => {
+  directory = await mkdtemp(join(tmpdir(), 'streakseal-'));
+  vi.stubEnv('STREAKSEAL_DATA_DIR', directory);
+  await store.switchUser('kenji');
+  await closeDatabase();
+  expect((await store.users()).currentUserId).toBe('kenji');
+  expect(await store.habits()).toMatchObject([{ id: 'kenji-gym' }]);
+});
+
+it('旧DBの習慣と時計を保持し、ユーザーと新しい列を補う', async () => {
+  directory = await mkdtemp(join(tmpdir(), 'streakseal-'));
+  vi.stubEnv('STREAKSEAL_DATA_DIR', directory);
+  const legacy = new PGlite(directory);
+  try {
+    await legacy.exec(`
+      CREATE TABLE habits (id text PRIMARY KEY, position integer NOT NULL, name text NOT NULL, frequency text NOT NULL, "createdDate" text NOT NULL, archived boolean, "freezeGrantStreaks" jsonb NOT NULL);
+      INSERT INTO habits VALUES ('legacy', 0, '旧習慣', 'monthly', CURRENT_DATE::text, NULL, '[]');
+      CREATE TABLE app_state (key text PRIMARY KEY, value jsonb NOT NULL);
+      INSERT INTO app_state VALUES ('dayOffset', '1'), ('settledDate', to_jsonb(CURRENT_DATE::text));
+      CREATE TABLE wallet (id integer PRIMARY KEY, spins bigint NOT NULL, "freeze" bigint NOT NULL, advance bigint NOT NULL, hint bigint NOT NULL);
+      INSERT INTO wallet VALUES (1, 3, 2, 1, 0);
+    `);
+  } finally {
+    await legacy.close();
+  }
+  const backup = await store.exportData();
+  expect(backup).toMatchObject({
+    dayOffset: 1,
+    currentUserId: 'me',
+    habits: [
+      { id: 'legacy', ownerId: 'me', visibility: 'public', category: 'その他' },
+    ],
+    wallet: { spins: 3 },
+    follows: [],
+    cheers: [],
+  });
+  expect(backup.users.map((user) => user.id)).toEqual([
+    'me',
+    'miho',
+    'kenji',
+    'aoi',
+    'sora',
+  ]);
+  await store.setHabitVisibility('legacy', 'private');
+  await closeDatabase();
+  expect(await store.habits()).toMatchObject([
+    { id: 'legacy', visibility: 'private' },
+  ]);
 });
