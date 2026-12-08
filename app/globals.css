@@ -319,6 +319,7 @@ main { padding-bottom: 72px; }
 .review-metrics dt { font-size: var(--t-xs); color: var(--slate); }
 .review-metrics dd { margin: 6px 0 0; display: flex; align-items: baseline; gap: 4px; color: var(--slate); }
 .review-metrics strong { font: 700 var(--t-3xl)/1 var(--font-display); color: var(--ink); }
+.comparison-change { font-size: var(--t-xs); }
 .review-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 36px; margin-top: 22px; }
 .review-cols h4 { font-size: var(--t-xs); font-weight: 700; color: var(--ink); margin-bottom: 8px; }
 .review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }

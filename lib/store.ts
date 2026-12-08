@@ -34,6 +34,7 @@ const store = {
   moveHabit: command((store) => store.moveHabit),
   capsules: command((store) => store.capsules),
   report: command((store) => store.report),
+  compare: command((store) => store.compare),
   createSupportRequest: command((store) => store.createSupportRequest),
   supportRequests: command((store) => store.supportRequests),
   respondSupportRequest: command((store) => store.respondSupportRequest),

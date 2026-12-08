@@ -24,6 +24,8 @@ import type {
   Cheer,
   Follow,
   HabitView,
+  Comparison,
+  PeriodStats,
   Report,
   DashboardData,
   Backup,
@@ -1257,15 +1259,76 @@ export function domain(db: Database, backupKey: Buffer) {
       return state();
     });
   }
+  function rangeStart(unit: Comparison['unit'], endDate: string) {
+    return unit === 'week'
+      ? periodKey(endDate, 'weekly')
+      : `${periodKey(endDate, 'monthly')}-01`;
+  }
+  function rangeRecords(habit: Habit, startDate: string, asOf: string) {
+    return history(
+      habit,
+      startDate < habit.createdDate ? habit.createdDate : startDate,
+      asOf,
+      true,
+    );
+  }
+  function openedInRange(ids: Set<string>, startDate: string, endDate: string) {
+    return db.capsules.filter(
+      (item) =>
+        ids.has(item.habitId) &&
+        item.openedDate &&
+        item.openedDate >= startDate &&
+        item.openedDate <= endDate,
+    );
+  }
+  function compare(unit: Comparison['unit']): Comparison {
+    requireUser();
+    const today = state().today;
+    const mine = ownedHabits();
+    const ids = new Set(mine.map((habit) => habit.id));
+    function stats(endDate: string): PeriodStats {
+      const startDate = rangeStart(unit, endDate);
+      let checkedPeriods = 0;
+      let elapsedPeriods = 0;
+      let bestStreak = 0;
+      for (const habit of mine) {
+        if (habit.createdDate > endDate) continue;
+        const asOf =
+          habit.graduatedAt && habit.graduatedAt < endDate
+            ? habit.graduatedAt
+            : endDate;
+        bestStreak = Math.max(bestStreak, habitViewAt(habit, asOf).maxStreak);
+        if (asOf < startDate) continue;
+        const records = rangeRecords(habit, startDate, asOf);
+        elapsedPeriods += records.length;
+        checkedPeriods += records.filter((row) => row.checked).length;
+      }
+      return {
+        startDate,
+        endDate,
+        checkedPeriods,
+        achievementRate: elapsedPeriods
+          ? checkedPeriods / elapsedPeriods
+          : null,
+        openedCapsules: openedInRange(ids, startDate, endDate).length,
+        bestStreak,
+      };
+    }
+    const current = stats(today);
+    const previous = stats(addDays(current.startDate, -1));
+    return {
+      unit,
+      current,
+      previous:
+        previous.checkedPeriods || previous.openedCapsules ? previous : null,
+    };
+  }
   function report(range: unknown): Report {
     requireUser();
     if (range !== 'week' && range !== 'month')
       fail(400, '期間は week または month を指定してください。');
     const endDate = state().today;
-    const startDate =
-      range === 'week'
-        ? periodKey(endDate, 'weekly')
-        : `${periodKey(endDate, 'monthly')}-01`;
+    const startDate = rangeStart(range, endDate);
     const inRange = (date: string) => date >= startDate && date <= endDate;
     const tickets = {
       spin: { gain: 0, use: 0 },
@@ -1289,13 +1352,11 @@ export function domain(db: Database, backupKey: Buffer) {
     const openedCounts = new Map<string, number>();
     const mine = ownedHabits();
     const habitNames = new Map(mine.map((habit) => [habit.id, habit.name]));
-    const openedCapsules = db.capsules
-      .filter(
-        (item) =>
-          habitNames.has(item.habitId) &&
-          item.openedDate &&
-          inRange(item.openedDate),
-      )
+    const openedCapsules = openedInRange(
+      new Set(habitNames.keys()),
+      startDate,
+      endDate,
+    )
       .map(({ habitId, title, openedDate }) => {
         openedCounts.set(habitId, (openedCounts.get(habitId) || 0) + 1);
         return {
@@ -1312,12 +1373,7 @@ export function domain(db: Database, backupKey: Buffer) {
       const asOf = habit.graduatedAt ?? endDate;
       const { id, name, frequency, currentStreak, maxStreak, status } =
         habitViewAt(habit, asOf);
-      const records = history(
-        habit,
-        startDate < habit.createdDate ? habit.createdDate : startDate,
-        asOf,
-        true,
-      );
+      const records = rangeRecords(habit, startDate, asOf);
       const checkedPeriods = records.filter((row) => row.checked).length;
       totals.checkedPeriods += checkedPeriods;
       totals.freezeUsed += records.filter((row) => row.viaFreeze).length;
@@ -2189,6 +2245,7 @@ export function domain(db: Database, backupKey: Buffer) {
         .map(capsuleView);
     },
     report,
+    compare,
     createSupportRequest,
     supportRequests,
     respondSupportRequest,

@@ -355,6 +355,19 @@ export type CapsuleView =
       title?: never;
       replyToId?: never;
     });
+export interface PeriodStats {
+  startDate: string;
+  endDate: string;
+  checkedPeriods: number;
+  achievementRate: number | null;
+  openedCapsules: number;
+  bestStreak: number;
+}
+export interface Comparison {
+  unit: 'week' | 'month';
+  current: PeriodStats;
+  previous: PeriodStats | null;
+}
 export interface Report {
   range: 'week' | 'month';
   startDate: string;
