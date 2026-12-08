@@ -302,7 +302,7 @@ export function HabitCard({
   );
 }
 
-function frostLines(item: CapsuleView) {
+function frostLines(item: Exclude<CapsuleView, { undelivered: true }>) {
   return item.hintRevealed
     ? Math.max(
         1,
@@ -340,7 +340,10 @@ export function FeaturedCapsule({
     <div className={`featured is-${item.status}`}>
       <p className="featured-meta">
         <span>{habit?.name}</span>
-        <span>{item.authorName}から</span>
+        <span>
+          {item.promise ? `${item.promise.fromUserName}さん` : item.authorName}
+          から
+        </span>
       </p>
       <h2 className="featured-title">{item.title}</h2>
       <Frost lines={frostLines(item)} density={openable ? 'thin' : 'sealed'} />
@@ -373,13 +376,17 @@ export function MemoryCard({
   habit,
 }: {
   item: Extract<CapsuleView, { status: 'opened' }>;
-  habit: HabitView;
+  habit?: HabitView;
 }) {
   return (
     <article className="memory">
       <p className="memory-meta">
         <span>{periodLabel(item.openedDate, 'daily')} 開封</span>
-        <span>{habit.name}</span>
+        <span>
+          {item.promise
+            ? `${item.promise.fromUserName}さんから届いたカプセル`
+            : habit?.name}
+        </span>
         <span>{capsuleLabels[item.kind]}</span>
       </p>
       <h3>{item.title}</h3>
@@ -391,6 +398,7 @@ export function MemoryCard({
 
 export function CapsuleCard({
   item,
+  incoming,
   habit,
   wallet,
   action,
@@ -399,13 +407,23 @@ export function CapsuleCard({
   compact,
 }: {
   item: CapsuleView;
-  habit: HabitView;
+  incoming: boolean;
+  habit?: HabitView;
   wallet: DashboardData['wallet'];
   action: Action;
   thawing: boolean;
   onOpened: (id: string) => void;
   compact: boolean;
 }) {
+  if (item.undelivered)
+    return (
+      <article className="capsule is-locked">
+        <p className="capsule-meta">届いたカプセル</p>
+        <h3>届きませんでした</h3>
+        <p className="from">{item.promise.fromUserName}さんから</p>
+        <p className="capsule-date">開封予定日：{dateLabel(item.openDate)}</p>
+      </article>
+    );
   const milestone = item.kind === 'milestone';
   const anniversary = item.kind === 'anniversary';
   const perform = (path: string, message: string, completed?: () => void) =>
@@ -443,6 +461,7 @@ export function CapsuleCard({
             </p>
           ))}
         {!milestone &&
+          !incoming &&
           (item.hintRevealed ? (
             <p className="detail freeze-hint">
               本文は{item.bodyLength}文字です
@@ -461,27 +480,30 @@ export function CapsuleCard({
       </>
     );
   if (item.status === 'openable')
-    body = (
-      <>
-        {!compact && <Frost lines={frostLines(item)} density="thin" />}
-        <button
-          className="lamp"
-          data-open={item.id}
-          onClick={() =>
-            perform('open', 'カプセルを開封しました', () => onOpened(item.id))
-          }
-        >
-          カプセルを開封
-        </button>
-      </>
-    );
+    body =
+      item.promise && !incoming ? (
+        <p className="detail">宛先の方が開封できます。</p>
+      ) : (
+        <>
+          {!compact && <Frost lines={frostLines(item)} density="thin" />}
+          <button
+            className="lamp"
+            data-open={item.id}
+            onClick={() =>
+              perform('open', 'カプセルを開封しました', () => onOpened(item.id))
+            }
+          >
+            カプセルを開封
+          </button>
+        </>
+      );
   if (item.status === 'locked')
     body = (
       <>
         <Frost lines={4} density="dead" />
         <p className="locked-lead">
           あと{item.missedCount}
-          {frequency[habit.frequency][1]}続けていれば…
+          {habit ? frequency[habit.frequency][1] : '周期'}続けていれば…
         </p>
         <p className="detail">
           {dateLabel(item.firstMissedDate)}の周期に途切れていなければ、
@@ -545,10 +567,16 @@ export function CapsuleCard({
         {(milestone || anniversary) && (
           <span className="kind">{capsuleLabels[item.kind]}</span>
         )}
-        <span className="habit-name">{habit.name}</span>
+        <span className="habit-name">{habit?.name}</span>
       </p>
       <h3>{item.title}</h3>
-      <p className="from">{item.authorName}から</p>
+      <p className="from">
+        {item.promise
+          ? incoming
+            ? `届いたカプセル（${item.promise.fromUserName}さんから）`
+            : `約束カプセル（宛先：${item.promise.toUserName}さん）`
+          : `${item.authorName}から`}
+      </p>
       <div className="capsule-body">{body}</div>
       {!milestone && (
         <p className="capsule-date">

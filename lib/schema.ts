@@ -100,6 +100,7 @@ export const checkins = pgTable(
   (table) => [primaryKey({ columns: [table.habitId, table.periodKey] })],
 );
 export const capsules = pgTable('capsules', {
+  recipientId: text('recipient_id').references(() => users.id),
   id: text().primaryKey(),
   habitId: habitId(),
   position: position(),
@@ -168,6 +169,7 @@ export const ddl = [
   sql`CREATE TABLE IF NOT EXISTS capsules (id text PRIMARY KEY, "habitId" text NOT NULL REFERENCES habits DEFERRABLE INITIALLY DEFERRED, position integer NOT NULL, kind text NOT NULL, title text NOT NULL, body text NOT NULL, "createdDate" text NOT NULL, "openDate" text, "openedDate" text, "milestoneTarget" bigint, "authorType" text, "authorName" text NOT NULL, "hintRevealed" boolean, "targetDate" text, "onTrack" boolean)`,
   sql`ALTER TABLE checkins ADD COLUMN IF NOT EXISTS "viaRepair" boolean NOT NULL DEFAULT false`,
   sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS "repairLockedPeriod" text`,
+  sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS recipient_id text REFERENCES users DEFERRABLE INITIALLY DEFERRED`,
   sql`CREATE TABLE IF NOT EXISTS wallet (id integer PRIMARY KEY CHECK (id = 1), spins bigint NOT NULL, "freeze" bigint NOT NULL, advance bigint NOT NULL, hint bigint NOT NULL)`,
   sql`CREATE TABLE IF NOT EXISTS wallet_log (position integer PRIMARY KEY, date text NOT NULL, ticket text NOT NULL, action text, label text NOT NULL)`,
   sql`CREATE TABLE IF NOT EXISTS gacha_history (position integer PRIMARY KEY, date text NOT NULL, prize text NOT NULL)`,

@@ -1,5 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
-import { getTableColumns, sql } from 'drizzle-orm';
+import { randomBytes } from 'node:crypto';
+import { eq, getTableColumns, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { drizzle, type PgliteDatabase } from 'drizzle-orm/pglite';
 import { initialData } from './domain';
@@ -90,6 +91,7 @@ async function load(tx: Transaction): Promise<Database> {
       createdDate,
       openedDate,
       ...(authorType !== null && { authorType }),
+      ...(row.recipientId !== null && { recipientId: row.recipientId }),
       ...(hintRevealed !== null && { hintRevealed }),
     };
     return kind === 'milestone'
@@ -235,7 +237,10 @@ function rows(data: Database) {
     follows: data.follows,
     cheers: ordered(data.cheers),
     notifications: newestFirst(data.notifications),
-    capsules: ordered(data.capsules),
+    capsules: ordered(data.capsules).map(({ recipientId, ...capsule }) => ({
+      ...capsule,
+      recipient_id: recipientId,
+    })),
     supportRequests: newestFirst(data.supportRequests),
     checkins: data.habits.flatMap(({ id: habitId }) =>
       [
@@ -394,7 +399,7 @@ async function connect() {
   );
   const db = drizzle(client);
   try {
-    await db.transaction(async (tx) => {
+    const backupKey = await db.transaction(async (tx) => {
       for (const statement of schema.ddl) await tx.execute(statement);
       if (
         !(
@@ -405,8 +410,18 @@ async function connect() {
         ).length
       )
         await save(tx, undefined, rows(initialData()));
+      const key = 'promiseBackupKey';
+      await tx
+        .insert(schema.appState)
+        .values({ key, value: randomBytes(32).toString('hex') })
+        .onConflictDoNothing();
+      const [row] = await tx
+        .select()
+        .from(schema.appState)
+        .where(eq(schema.appState.key, key));
+      return Buffer.from(String(row.value), 'hex');
     });
-    return db;
+    return { db, backupKey };
   } catch (error) {
     await client.close();
     throw error;
@@ -416,19 +431,20 @@ declare global {
   var __streaksealConnection: ReturnType<typeof connect> | undefined;
 }
 
-export async function transact<Result>(operation: (data: Database) => Result) {
-  const db = await (globalThis.__streaksealConnection ??= connect().catch(
-    (error) => {
+export async function transact<Result>(
+  operation: (data: Database, backupKey: Buffer) => Result,
+) {
+  const { db, backupKey } = await (globalThis.__streaksealConnection ??=
+    connect().catch((error) => {
       globalThis.__streaksealConnection = undefined;
       throw error;
-    },
-  ));
+    }));
   return db.transaction(async (tx) => {
     const data = await load(tx);
     const actor = actorId();
     if (actor !== undefined) data.currentUserId = actor ?? '';
     const before = structuredClone(rows(data));
-    const result = operation(data);
+    const result = operation(data, backupKey);
     await save(tx, before, rows(data));
     return result;
   });
@@ -436,6 +452,6 @@ export async function transact<Result>(operation: (data: Database) => Result) {
 
 export async function closeDatabase() {
   const db = await globalThis.__streaksealConnection;
-  await db?.$client.close();
+  await db?.db.$client.close();
   globalThis.__streaksealConnection = undefined;
 }

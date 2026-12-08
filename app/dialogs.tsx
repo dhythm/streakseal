@@ -1,4 +1,4 @@
-import type { HabitView } from '../lib/types';
+import type { HabitView, User } from '../lib/types';
 import { categories } from '../lib/types';
 import { weekdayOptions } from './labels';
 import type { Action, Preview } from './ui-types';
@@ -37,6 +37,7 @@ function PeriodSelect({
 }
 
 export function Dialogs({
+  recipients,
   active,
   habits,
   today,
@@ -44,6 +45,7 @@ export function Dialogs({
   action,
   busy,
 }: {
+  recipients: User[];
   active: HabitView[];
   habits: HabitView[];
   today?: string;
@@ -56,6 +58,7 @@ export function Dialogs({
   const [weekdays, setWeekdays] = useState<number[]>([]);
   const [condition, setCondition] = useState('period');
   const [authorType, setAuthorType] = useState('self');
+  const [recipientId, setRecipientId] = useState('');
   const [doneSequence, setDoneSequence] = useState<number | null>(null);
   const previewDialog = useRef<HTMLDialogElement>(null);
   const doneButton = useRef<HTMLButtonElement>(null);
@@ -90,6 +93,7 @@ export function Dialogs({
     );
     if (Object.hasOwn(data, 'openAfterDays'))
       data.openAfterDays = Number(data.openAfterDays);
+    if (data.recipientId === '') delete data.recipientId;
     if (form.id === 'habitForm' && habitFrequency === 'weekdays') {
       if (!weekdays.length) return;
       data.weekdays = weekdays;
@@ -121,6 +125,7 @@ export function Dialogs({
       if (form.id === 'capsuleForm') {
         setHabitId('');
         setAuthorType('self');
+        setRecipientId('');
         setCondition('period');
       }
       form.closest('dialog')?.close();
@@ -357,6 +362,29 @@ export function Dialogs({
             </select>
           </label>
           <label>
+            宛先
+            <select
+              name="recipientId"
+              value={recipientId}
+              onChange={(event) => {
+                setRecipientId(event.target.value);
+                setAuthorType('self');
+              }}
+            >
+              <option value="">自分あて</option>
+              {recipients.map((user) => (
+                <option key={user.id} value={user.id}>
+                  {user.name}さん
+                </option>
+              ))}
+            </select>
+          </label>
+          {recipientId && (
+            <p className="detail">
+              約束カプセルです。開封予定日まで習慣を続けると、宛先の方だけが開封できます。途切れた場合、タイトルも本文も相手には届きません。
+            </p>
+          )}
+          <label hidden={!!recipientId}>
             種別
             <select
               name="authorType"

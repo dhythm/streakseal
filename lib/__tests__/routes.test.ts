@@ -131,6 +131,60 @@ it('APIでは開封前の本文をバックアップだけに含め、リセッ�
   expect(await remaining.text()).not.toContain(letter.id);
 });
 
+it('約束カプセルは宛先に届き、開封日には宛先のセッションだけが開封できる', async () => {
+  const sender = cookie;
+  const recipientLogin = await login(
+    post(JSON.stringify({ provider: 'line', name: 'あおい' })),
+  );
+  const recipient = recipientLogin.headers.get('set-cookie')!.split(';')[0];
+  const title = '続けられた日に';
+  const body = '二人だけの手紙';
+  const letter = await (
+    await createCapsule(
+      post(
+        JSON.stringify({
+          habitId: 'run',
+          authorType: 'self',
+          recipientId: 'aoi',
+          title,
+          body,
+          openAfterDays: 1,
+        }),
+      ),
+    )
+  ).json();
+  const params = { params: Promise.resolve({ id: letter.id }) };
+  expect(letter).toMatchObject({
+    status: 'sealed',
+    promise: { fromUserId: 'me', toUserId: 'aoi' },
+  });
+  expect(letter).not.toHaveProperty('body');
+  for (const session of [sender, recipient]) {
+    cookie = session;
+    expect(await (await capsules(get())).text()).not.toContain(body);
+    const exported = await (await backup(get())).text();
+    expect(exported).not.toContain(body);
+    expect(exported).not.toContain(title);
+  }
+  expect((await open(post('{}'), params)).status).toBe(409);
+  cookie = sender;
+  await store.checkin('run');
+  await store.advance(1);
+  expect((await open(post('{}'), params)).status).toBe(403);
+  cookie = recipient;
+  expect(await (await capsules(get())).json()).toContainEqual(
+    expect.objectContaining({ id: letter.id, title, status: 'openable' }),
+  );
+  expect(await (await capsules(get())).text()).not.toContain(body);
+  expect(await (await open(post('{}'), params)).json()).toMatchObject({
+    body,
+    status: 'opened',
+  });
+  expect(await (await capsules(get())).json()).toContainEqual(
+    expect.objectContaining({ id: letter.id, body, status: 'opened' }),
+  );
+});
+
 it.each(['[]', '{', ''])('JSON オブジェクト以外は 400: %j', async (body) => {
   const response = await createHabit(post(body));
   expect(response.status).toBe(400);

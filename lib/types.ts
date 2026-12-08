@@ -42,7 +42,7 @@ interface LatestCheerComment {
 export interface AppNotification {
   id: string;
   userId: string;
-  type: 'cheer' | 'follow' | 'openable' | 'milestone';
+  type: 'cheer' | 'follow' | 'openable' | 'milestone' | 'promise';
   text: string;
   date: string;
   read: boolean;
@@ -120,6 +120,7 @@ export interface Habit {
   freezeGrantStreaks: unknown[];
 }
 interface CapsuleMeta {
+  recipientId?: string;
   id: string;
   habitId: string;
   title: string;
@@ -191,6 +192,7 @@ export type Backup = Omit<Database, RecordKey | 'sessions'> &
     app: 'streakseal';
     version: 2;
     exportedAt: string;
+    sealedPromises?: string;
   };
 export interface HistoryEntry {
   periodKey: string;
@@ -252,7 +254,7 @@ export type HabitView = Pick<
   };
 type DatedMeta = Omit<Extract<Capsule, { openDate: string }>, 'body'>;
 type MilestoneMeta = Omit<Extract<Capsule, { kind: 'milestone' }>, 'body'>;
-export type CapsuleView =
+export type CapsuleState =
   | ((DatedMeta | MilestoneMeta) &
       (
         | {
@@ -284,6 +286,20 @@ export type CapsuleView =
             firstMissedDate: string;
           }
       ));
+interface PromiseParties {
+  fromUserId: string;
+  fromUserName: string;
+  toUserId: string;
+  toUserName: string;
+}
+export type CapsuleView =
+  | (CapsuleState & { promise?: PromiseParties; undelivered?: false })
+  | (Pick<DatedMeta, 'id' | 'habitId' | 'openDate' | 'kind'> & {
+      status: 'locked';
+      promise: PromiseParties;
+      undelivered: true;
+      title?: never;
+    });
 export interface Report {
   range: 'week' | 'month';
   startDate: string;

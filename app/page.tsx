@@ -31,8 +31,11 @@ export default function HomePage() {
       !habit.checkedCurrentPeriod,
   );
   const byId = new Map(habits.map((habit) => [habit.id, habit]));
-  const openable = capsules.filter((item) => item.status === 'openable');
-  const sealed = capsules.filter((item) => item.status === 'sealed');
+  const forMe = capsules.filter(
+    (item) => !item.promise || item.promise.toUserId === me?.id,
+  );
+  const openable = forMe.filter((item) => item.status === 'openable');
+  const sealed = forMe.filter((item) => item.status === 'sealed');
   const featured =
     openable.find((item) => item.kind !== 'milestone') ||
     openable.at(0) ||

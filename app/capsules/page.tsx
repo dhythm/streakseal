@@ -11,6 +11,7 @@ export default function CapsulesPage() {
   const { capsules = [], wallet } = dashboard ?? {};
   const byId = new Map(habits.map((habit) => [habit.id, habit]));
   const opened = capsules
+    .filter((item) => !item.promise || item.promise.toUserId === me.id)
     .filter((item) => item.status === 'opened')
     .sort((first, second) => second.openedDate.localeCompare(first.openedDate));
   const order = { openable: 0, sealed: 1, locked: 2, opened: 3 };
@@ -26,7 +27,8 @@ export default function CapsulesPage() {
     <CapsuleCard
       key={item.id}
       item={item}
-      habit={byId.get(item.habitId)!}
+      habit={byId.get(item.habitId)}
+      incoming={item.promise?.toUserId === me.id}
       wallet={wallet!}
       action={action}
       thawing={thawing === item.id}
@@ -72,7 +74,7 @@ export default function CapsulesPage() {
                 <MemoryCard
                   key={item.id}
                   item={item}
-                  habit={byId.get(item.habitId)!}
+                  habit={byId.get(item.habitId)}
                 />
               ))
             : dashboard && (

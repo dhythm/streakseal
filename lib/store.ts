@@ -5,7 +5,8 @@ type Domain = ReturnType<typeof domain>;
 function command<Args extends unknown[], Result>(
   select: (operations: Domain) => (...args: Args) => Result,
 ) {
-  return (...args: Args) => transact((data) => select(domain(data))(...args));
+  return (...args: Args) =>
+    transact((data, backupKey) => select(domain(data, backupKey))(...args));
 }
 const store = {
   notifications: command((store) => store.notifications),

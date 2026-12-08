@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import seed from './seed';
+import { backupCapsules, restoreCapsules } from './promise-backup';
 import { categories } from './types';
 import { object } from './validation';
 import type {
@@ -8,6 +9,7 @@ import type {
   NotificationData,
   AuthProvider,
   CapsuleView,
+  CapsuleState,
   Category,
   Visibility,
   User,
@@ -146,7 +148,7 @@ function createMilestones(
 export function initialData() {
   return seed(realToday(), addDays, periodKey, createMilestones);
 }
-export function domain(db: Database) {
+export function domain(db: Database, backupKey: Buffer) {
   function state() {
     const today = addDays(realToday(), db.dayOffset);
     if (today > db.settledDate) {
@@ -475,6 +477,33 @@ export function domain(db: Database) {
     };
   }
   function capsuleView(capsule: Capsule): CapsuleView {
+    const view = capsuleState(capsule);
+    if (!capsule.recipientId) return view;
+    const sender = byId(db.users, byId(db.habits, capsule.habitId).ownerId);
+    const recipient = byId(db.users, capsule.recipientId);
+    const promise = {
+      fromUserId: sender.id,
+      fromUserName: sender.name,
+      toUserId: recipient.id,
+      toUserName: recipient.name,
+    };
+    if (db.currentUserId === recipient.id && view.status === 'locked') {
+      const { id, habitId, openDate, kind } = view;
+      return {
+        id,
+        habitId,
+        openDate,
+        kind,
+        promise,
+        status: 'locked',
+        undelivered: true,
+      };
+    }
+    if (db.currentUserId === recipient.id && view.status === 'sealed')
+      return { ...view, title: '届いたカプセル', promise };
+    return { ...view, promise };
+  }
+  function capsuleState(capsule: Capsule): CapsuleState {
     const { body, ...meta } = capsule;
     const today = state().today;
     const habit = byId(db.habits, meta.habitId);
@@ -623,16 +652,32 @@ export function domain(db: Database) {
   function withCapsuleNotifications<Result>(
     change: () => Result,
     habitId?: string,
+    promisesOnly = false,
   ) {
     const ids = habitId ? new Set([habitId]) : ownedHabitIds();
-    const pending = db.capsules.filter((capsule) => {
-      if (!ids.has(capsule.habitId) || capsule.openedDate) return false;
-      const { status } = capsuleView(capsule);
-      return status === 'sealed' || status === 'locked';
-    });
+    const pending = db.capsules
+      .filter(
+        (capsule) =>
+          !capsule.openedDate &&
+          (!promisesOnly || capsule.recipientId) &&
+          (ids.has(capsule.habitId) || (!habitId && capsule.recipientId)),
+      )
+      .map((capsule) => ({ capsule, before: capsuleState(capsule).status }));
     const result = change();
-    for (const capsule of pending) {
-      if (capsuleView(capsule).status !== 'openable') continue;
+    for (const { capsule, before } of pending) {
+      const after = capsuleState(capsule).status;
+      if (after === before) continue;
+      if (capsule.recipientId && (after === 'locked' || after === 'openable')) {
+        notify(
+          capsule.recipientId,
+          'promise',
+          after === 'locked'
+            ? '約束カプセルは届きませんでした。'
+            : '届いた約束カプセルを開封できます。',
+        );
+        continue;
+      }
+      if (after !== 'openable') continue;
       const milestone = capsule.kind === 'milestone';
       notify(
         db.currentUserId,
@@ -682,7 +727,7 @@ export function domain(db: Database) {
           capsule.openDate > today
         )
           continue;
-        const before = capsuleView(capsule);
+        const before = capsuleState(capsule);
         if (
           before.status === 'locked' &&
           periodKey(before.firstMissedDate, habit.frequency) === brokePeriod
@@ -705,9 +750,15 @@ export function domain(db: Database) {
         (periodKey === undefined || row.periodKey === periodKey),
     );
     if (!target) fail(400, 'カバーできる未チェックの過去周期がありません。');
-    db.freezes[id].add(target.periodKey);
-    changeTicket('freeze', 'use', `${habit.name}の欠けをカバー`);
-    return habitView(habit);
+    return withCapsuleNotifications(
+      () => {
+        db.freezes[id].add(target.periodKey);
+        changeTicket('freeze', 'use', `${habit.name}の欠けをカバー`);
+        return habitView(habit);
+      },
+      id,
+      true,
+    );
   }
   function advanceCheckin(id: string) {
     requireUser();
@@ -747,9 +798,18 @@ export function domain(db: Database) {
   }
   function createCapsule(input: Input) {
     requireUser();
-    return addCapsule(ownHabit(input.habitId), input);
+    const habit = ownHabit(input.habitId);
+    const recipientId = input.recipientId;
+    if (
+      recipientId !== undefined &&
+      (typeof recipientId !== 'string' ||
+        recipientId === habit.ownerId ||
+        !db.users.some((user) => user.id === recipientId))
+    )
+      fail(400, '宛先には自分以外のユーザーを指定してください。');
+    return addCapsule(habit, input, recipientId);
   }
-  function addCapsule(habit: Habit, input: Input) {
+  function addCapsule(habit: Habit, input: Input, recipientId?: string) {
     const anniversary = Object.hasOwn(input, 'openOnDate');
     if (anniversary === Object.hasOwn(input, 'openAfterDays'))
       fail(400, '開封までの期間か記念日のいずれか一方を指定してください。');
@@ -774,6 +834,7 @@ export function domain(db: Database) {
     const capsule: Capsule = {
       id: randomUUID(),
       kind: anniversary ? 'anniversary' : 'letter',
+      ...(recipientId && { recipientId }),
       habitId: habit.id,
       title: text(input.title),
       body: text(input.body),
@@ -831,8 +892,10 @@ export function domain(db: Database) {
   function openCapsule(id: string) {
     requireUser();
     const capsule = byId(db.capsules, id);
-    ownHabit(capsule.habitId);
-    if (capsuleView(capsule).status !== 'openable')
+    if (!capsule.recipientId) ownHabit(capsule.habitId);
+    else if (capsule.recipientId !== db.currentUserId)
+      fail(403, '約束カプセルは宛先の本人だけが開封できます。');
+    if (capsuleState(capsule).status !== 'openable')
       fail(409, 'このカプセルは開封できません。');
     capsule.openedDate = state().today;
     return capsuleView(capsule);
@@ -1188,7 +1251,11 @@ export function domain(db: Database) {
         });
       event(habit.createdDate, 'started', `「${habit.name}」を始めました`);
       for (const capsule of db.capsules)
-        if (capsule.habitId === habit.id && capsule.openedDate)
+        if (
+          !capsule.recipientId &&
+          capsule.habitId === habit.id &&
+          capsule.openedDate
+        )
           event(
             capsule.openedDate,
             'opened',
@@ -1230,7 +1297,7 @@ export function domain(db: Database) {
       dayOffset: db.dayOffset,
       settledDate: db.settledDate,
       habits: db.habits,
-      capsules: db.capsules,
+      ...backupCapsules(db.capsules, backupKey),
       wallet: db.wallet,
       ticketLog: db.ticketLog,
       gachaLog: db.gachaLog,
@@ -1261,13 +1328,17 @@ export function domain(db: Database) {
       cheers,
       currentUserId = 'me',
       habits,
-      capsules,
       wallet,
       dayOffset = 0,
       ticketLog = [],
       gachaLog = [],
       supportRequests = [],
     } = data;
+    const capsules = restoreCapsules(
+      data.capsules,
+      data.sealedPromises,
+      backupKey,
+    );
     if (!count(dayOffset) || dayOffset > 36500)
       fail(400, 'デモ時計の日数が正しくありません。');
     const today = addDays(realToday(), dayOffset);
@@ -1352,7 +1423,7 @@ export function domain(db: Database) {
           object(item) &&
           identifier(item.id) &&
           knownUser(item.userId) &&
-          ['cheer', 'follow', 'openable', 'milestone'].some(
+          ['cheer', 'follow', 'openable', 'milestone', 'promise'].some(
             (type) => type === item.type,
           ) &&
           typeof item.text === 'string' &&
@@ -1392,6 +1463,11 @@ export function domain(db: Database) {
           identifier(item.id) &&
           typeof item.habitId === 'string' &&
           ids.has(item.habitId) &&
+          (item.recipientId === undefined ||
+            (item.kind !== 'milestone' &&
+              knownUser(item.recipientId) &&
+              habits.find((habit) => habit.id === item.habitId)?.ownerId !==
+                item.recipientId)) &&
           typeof item.body === 'string' &&
           typeof item.title === 'string' &&
           typeof item.authorName === 'string' &&
@@ -1536,7 +1612,10 @@ export function domain(db: Database) {
       requireUser();
       const ids = ownedHabitIds();
       return db.capsules
-        .filter((item) => ids.has(item.habitId))
+        .filter(
+          (item) =>
+            ids.has(item.habitId) || item.recipientId === db.currentUserId,
+        )
         .map(capsuleView);
     },
     report,

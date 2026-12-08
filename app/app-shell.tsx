@@ -90,6 +90,7 @@ const sections = [
 
 function useAppState() {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
+  const [recipients, setRecipients] = useState<User[]>([]);
   const [me, setMe] = useState<User | null>();
   const pathname = usePathname();
   const [inbox, setInbox] = useState<{
@@ -227,21 +228,30 @@ function useAppState() {
         if (request === dashboardRequest.current) setState(publicState);
         return;
       }
-      const [state, habits, capsules, wallet, requests, history, nextFeed] =
-        await Promise.all([
-          api<DashboardData['state']>('state'),
-          api<DashboardData['habits']>('habits'),
-          api<DashboardData['capsules']>('capsules'),
-          api<DashboardData['wallet']>('wallet'),
-          api<DashboardData['requests']>('support-requests'),
-          api<DashboardData['history']>('gacha/history'),
-          api<FeedData>('feed'),
-          api('users'),
-          refreshReview(),
-          refreshDiscover(),
-        ]);
+      const [
+        state,
+        habits,
+        capsules,
+        wallet,
+        requests,
+        history,
+        nextFeed,
+        directory,
+      ] = await Promise.all([
+        api<DashboardData['state']>('state'),
+        api<DashboardData['habits']>('habits'),
+        api<DashboardData['capsules']>('capsules'),
+        api<DashboardData['wallet']>('wallet'),
+        api<DashboardData['requests']>('support-requests'),
+        api<DashboardData['history']>('gacha/history'),
+        api<FeedData>('feed'),
+        api<{ users: User[] }>('users'),
+        refreshReview(),
+        refreshDiscover(),
+      ]);
       if (request === dashboardRequest.current) {
         setDashboard({ state, habits, capsules, wallet, requests, history });
+        setRecipients(directory.users.filter((entry) => entry.id !== user.id));
         setState(state);
         setFeed(nextFeed);
       }
@@ -369,6 +379,7 @@ function useAppState() {
     loadProfile,
     state,
     dashboard,
+    recipients,
     habits,
     active,
     feed,
@@ -562,6 +573,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </div>
       <Dialogs
         key={me?.id}
+        recipients={app.recipients}
         active={active}
         habits={habits}
         today={state?.today}
