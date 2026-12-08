@@ -1,5 +1,6 @@
 import type { ExtraCondition, HabitView, User } from '../lib/types';
 import { categories } from '../lib/types';
+import { seasonTheme } from '../lib/seasons';
 import { conditionLabels, weekdayOptions } from './labels';
 import type { Action, Preview } from './ui-types';
 import { useState, useRef, useEffect } from 'react';
@@ -41,6 +42,7 @@ export function Dialogs({
   active,
   habits,
   today,
+  seasonEntry,
   preview,
   action,
   busy,
@@ -49,11 +51,13 @@ export function Dialogs({
   active: HabitView[];
   habits: HabitView[];
   today?: string;
+  seasonEntry: boolean;
   preview: Preview;
   action: Action;
   busy: React.RefObject<boolean>;
 }) {
   const [habitId, setHabitId] = useState('');
+  const theme = today && seasonTheme(Number(today.slice(5, 7)));
   const [habitFrequency, setHabitFrequency] = useState('daily');
   const [weekdays, setWeekdays] = useState<number[]>([]);
   const [condition, setCondition] = useState('period');
@@ -109,6 +113,7 @@ export function Dialogs({
         type,
         target: Number(target),
       }));
+    if (form.id === 'habitForm') data.joinSeason = data.joinSeason === 'on';
     if (form.id === 'habitForm' && habitFrequency === 'weekdays') {
       if (!weekdays.length) return;
       data.weekdays = weekdays;
@@ -328,7 +333,11 @@ export function Dialogs({
           )}
           <label>
             カテゴリ
-            <select name="category" defaultValue="その他">
+            <select
+              key={`${seasonEntry}-${theme && theme.category}`}
+              name="category"
+              defaultValue={seasonEntry && theme ? theme.category : 'その他'}
+            >
               {categories.map((category) => (
                 <option key={category}>{category}</option>
               ))}
@@ -350,6 +359,19 @@ export function Dialogs({
               非公開にする
             </label>
           </fieldset>
+          {theme && (
+            <div className="visibility-options">
+              <label>
+                <input
+                  key={String(seasonEntry)}
+                  type="checkbox"
+                  name="joinSeason"
+                  defaultChecked={seasonEntry}
+                />
+                今月のテーマ「{theme.title}」で参加する
+              </label>
+            </div>
+          )}
           <button
             className="primary"
             disabled={habitFrequency === 'weekdays' && !weekdays.length}

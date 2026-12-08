@@ -32,7 +32,7 @@ type Range = Report['range'];
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
-async function api<T>(path: string, data?: unknown): Promise<T> {
+export async function api<T>(path: string, data?: unknown): Promise<T> {
   const response = await fetch(
     `/api/${path}`,
     data === undefined
@@ -80,6 +80,7 @@ export function Heading({
 const sections = [
   ['/', '習慣'],
   ['/discover', 'みんなの挑戦'],
+  ['/season', '今月の挑戦'],
   ['/capsules', 'カプセル'],
   ['/capsules#archive', '思い出'],
   ['/review', '振り返り'],
@@ -518,7 +519,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
           <nav aria-label="メインナビゲーション">
             {sections
-              .filter(([href]) => me || href === '/discover')
+              .filter(
+                ([href]) => me || href === '/discover' || href === '/season',
+              )
               .map(([href, label]) => {
                 const selected = pathname === href.split('#')[0];
                 return (
@@ -577,6 +580,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         active={active}
         habits={habits}
         today={state?.today}
+        seasonEntry={pathname === '/season'}
         preview={preview}
         busy={busy}
         action={action}

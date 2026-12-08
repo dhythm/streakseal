@@ -118,6 +118,8 @@ export interface HabitLineage {
   generation: number;
 }
 export interface Habit {
+  seasonMonth?: string;
+  previousSeasonMonths?: string[];
   lineage?: HabitLineage;
   ownerId: string;
   visibility: Visibility;
@@ -247,6 +249,7 @@ type HabitStatus =
 export type HabitView = Pick<
   Habit,
   | 'lineage'
+  | 'seasonMonth'
   | 'id'
   | 'name'
   | 'frequency'

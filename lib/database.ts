@@ -35,6 +35,8 @@ async function load(tx: Transaction): Promise<Database> {
       lineage,
       archived,
       graduatedAt,
+      seasonMonth,
+      previousSeasonMonths,
       freezeGrantStreaks,
       ownerId,
       visibility,
@@ -51,6 +53,8 @@ async function load(tx: Transaction): Promise<Database> {
       ...(lineage !== null && { lineage }),
       ...(archived !== null && { archived }),
       ...(graduatedAt !== null && { graduatedAt }),
+      ...(seasonMonth !== null && { seasonMonth }),
+      ...(previousSeasonMonths !== null && { previousSeasonMonths }),
       freezeGrantStreaks,
     }),
   );

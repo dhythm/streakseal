@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import seed from './seed';
+import { seasonTheme } from './seasons';
 import { backupCapsules, restoreCapsules } from './promise-backup';
 import { categories } from './types';
 import { object } from './validation';
@@ -61,6 +62,8 @@ const isProvider = (value: unknown): value is AuthProvider =>
   value === 'line' || value === 'google';
 
 const DAY = 86400000;
+const isMonth = (value: unknown): value is string =>
+  typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
 const isCategory = (value: unknown): value is Category =>
   categories.some((category) => category === value);
 const isVisibility = (value: unknown): value is Visibility =>
@@ -443,6 +446,7 @@ export function domain(db: Database, backupKey: Buffer) {
     );
     return {
       ...habitViewAt(habit, today, records),
+      ...(habit.seasonMonth && { seasonMonth: habit.seasonMonth }),
       ...(habit.lineage && { lineage: habit.lineage }),
       timeline,
       visibility: habit.visibility,
@@ -710,7 +714,10 @@ export function domain(db: Database, backupKey: Buffer) {
     requireUser();
     const name = text(input.name);
     const frequency = input.frequency;
+    if (input.joinSeason !== undefined && typeof input.joinSeason !== 'boolean')
+      fail(400, 'テーマ参加の指定が正しくありません。');
     if (!isFrequency(frequency)) fail(400, '頻度を選んでください。');
+    const today = state().today;
     const habit: Habit = {
       id: randomUUID(),
       name,
@@ -725,7 +732,8 @@ export function domain(db: Database, backupKey: Buffer) {
       ...schedule(frequency, input.weekdays),
       ...(lineage && { lineage }),
       archived: false,
-      createdDate: state().today,
+      createdDate: today,
+      ...(input.joinSeason && { seasonMonth: today.slice(0, 7) }),
       freezeGrantStreaks: [],
     };
     db.habits.push(habit);
@@ -1490,6 +1498,72 @@ export function domain(db: Database, backupKey: Buffer) {
       },
     };
   }
+  function joinSeason(habitId: string) {
+    requireUser();
+    const habit = unfinishedHabit(habitId);
+    if (habit.archived) fail(400, 'アーカイブした習慣では参加できません。');
+    const month = state().today.slice(0, 7);
+    if (habit.seasonMonth === month) fail(400, '今月はすでに参加しています。');
+    if (habit.seasonMonth)
+      habit.previousSeasonMonths = [
+        ...(habit.previousSeasonMonths ?? []),
+        habit.seasonMonth,
+      ];
+    habit.seasonMonth = month;
+    return habitView(habit);
+  }
+  function season(requestedMonth?: string) {
+    const { today } = state();
+    const currentMonth = today.slice(0, 7);
+    const month = requestedMonth ?? currentMonth;
+    if (!isMonth(month)) fail(400, '対象月はYYYY-MM形式で指定してください。');
+    const joined = (habit: Habit) =>
+      habit.seasonMonth === month ||
+      !!habit.previousSeasonMonths?.includes(month);
+    const past = month < currentMonth;
+    const end = new Date(`${month}-01`);
+    end.setUTCMonth(end.getUTCMonth() + 1, 0);
+    const asOf = past ? iso(end) : today;
+    const participants = db.habits
+      .filter((habit) => joined(habit) && published(habit))
+      .map((habit) => discoverItem(habit, byId(db.users, habit.ownerId), asOf));
+    const achievers = new Map<
+      string,
+      { userName: string; habitName: string }
+    >();
+    if (past) {
+      for (const item of participants) {
+        if (item.status === 'active' && !achievers.has(item.owner.id))
+          achievers.set(item.owner.id, {
+            userName: item.owner.name,
+            habitName: item.name,
+          });
+      }
+    }
+    return {
+      month,
+      theme: seasonTheme(Number(month.slice(5))),
+      participants,
+      myHabits: ownedHabits()
+        .filter(
+          (habit) =>
+            joined(habit) ||
+            (month === currentMonth && !habit.archived && !habit.graduatedAt),
+        )
+        .map((habit) => ({
+          id: habit.id,
+          name: habit.name,
+          joined: joined(habit),
+        })),
+      ...(past && {
+        summary: {
+          participantCount: new Set(participants.map((item) => item.owner.id))
+            .size,
+          achievers: [...achievers.values()],
+        },
+      }),
+    };
+  }
   function discover({
     q,
     frequency,
@@ -1786,6 +1860,10 @@ export function domain(db: Database, backupKey: Buffer) {
           knownUser(habit.ownerId) &&
           isVisibility(habit.visibility) &&
           isCategory(habit.category) &&
+          (habit.seasonMonth === undefined || isMonth(habit.seasonMonth)) &&
+          (habit.previousSeasonMonths === undefined ||
+            (Array.isArray(habit.previousSeasonMonths) &&
+              habit.previousSeasonMonths.every(isMonth))) &&
           typeof habit.name === 'string' &&
           (habit.lineage === undefined ||
             (object(habit.lineage) &&
@@ -2082,6 +2160,8 @@ export function domain(db: Database, backupKey: Buffer) {
     sessionUser,
     me,
     discover,
+    season,
+    joinSeason,
     cheer,
     feed,
     setHabitVisibility,
