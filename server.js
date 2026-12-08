@@ -25,6 +25,7 @@ async function api(req, url, searchParams) {
     if (url === '/api/state') return store.state();
     if (url === '/api/export') return store.exportData();
     if (url === '/api/wallet') return store.wallet();
+    if (url === '/api/gacha/history') return store.gachaHistory();
     if (url === '/api/habits') return store.habits();
     if (url === '/api/capsules') return store.capsules();
     if (url === '/api/support-requests') return store.supportRequests();

@@ -18,3 +18,7 @@
 .review-switch{display:flex;gap:4px}.review-switch [aria-pressed="true"]{background:var(--primary);border-color:var(--primary);color:white}
 .review-panel{padding:20px;overflow-wrap:anywhere}.review-panel h3,.review-panel h4{margin:0}.review-panel h4{margin-top:18px}.review-panel ul{padding-left:1.4em;margin:6px 0}.review-panel p{color:var(--text-secondary)}
 .review-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));gap:8px;margin:12px 0}.review-metrics div{border-radius:10px;background:var(--primary-soft);padding:12px}.review-metrics dt{font-size:13px}.review-metrics dd{margin:0;color:var(--primary)}.review-metrics strong{font-size:2rem}
+.wallet #limitNote,.wallet #gachaHistory{margin-top:10px;font-size:13px;color:var(--text-secondary)}
+#gachaHistory h3{font-size:13px;margin:0}#gachaResults{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 0;padding:0;list-style:none}#gachaResults li{border:1px solid var(--border);border-radius:12px;padding:1px 8px}
+#spinResult strong{display:inline-block;font-size:1.2em}
+@media(prefers-reduced-motion:no-preference){#spinResult strong{animation:prize-reveal .24s ease-out}@keyframes prize-reveal{from{opacity:.4;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}}

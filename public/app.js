@@ -148,10 +148,16 @@ async function refreshReview(range = reviewRange) {
   }
 }
 async function refresh() {
-  const [state, rows, capsules, inventory, requestRows] = await Promise.all([api('state'), api('habits'), api('capsules'), api('wallet'), api('support-requests'), refreshReview()]);
+  const [state, rows, capsules, inventory, requestRows, gachaHistory] = await Promise.all([api('state'), api('habits'), api('capsules'), api('wallet'), api('support-requests'), api('gacha/history'), refreshReview()]);
   requests = requestRows;
   select('#requestList').innerHTML = requests.map(requestCard).join('');
   wallet = inventory;
+  const limitNote = select('#limitNote');
+  limitNote.hidden = !wallet.nearLimit.length;
+  limitNote.textContent = wallet.nearLimit.length ? wallet.nearLimit.map(ticket => wallet[ticket] >= wallet.limits[ticket]
+    ? `${ticketNames[ticket]}は上限に達しています。` : `${ticketNames[ticket]}は上限まであと1枚です。`).join('') + '上限の券に当選すると「もう一回」に変わります。' : '';
+  select('#gachaHistory').hidden = !gachaHistory.length;
+  select('#gachaResults').innerHTML = gachaHistory.slice(0, 5).map(({ date, prize }) => `<li>${dateLabel(date)} · ${prizeNames[prize]}</li>`).join('');
   select('#balances').innerHTML = Object.entries(ticketNames).map(([key,name]) => `<span class="freq">${name} ×${wallet[key === 'spin' ? 'spins' : key]}</span>`).join('');
   select('#ticketLog').innerHTML = wallet.log.slice(0,5).map(entry => `<li>${dateLabel(entry.date)} · ${ticketNames[entry.ticket]} ${entry.action === 'gain' ? '+1' : '−1'} · ${escapeHtml(entry.label)}</li>`).join('');
   select('#spin').disabled = !wallet.spins;
@@ -211,10 +217,12 @@ async function showPrize({ prize }) {
     result.setAttribute('aria-busy', 'true');
     for (const name of Object.values(prizeNames)) {
       result.textContent = name;
-      await new Promise(resolve => setTimeout(resolve, 120));
+      await new Promise(resolve => setTimeout(resolve, 60));
     }
   }
-  result.textContent = `ガチャ結果：${prizeNames[prize]}！`;
+  const winner = document.createElement('strong');
+  winner.textContent = `${prizeNames[prize]}！`;
+  result.replaceChildren('ガチャ結果：', winner);
   result.removeAttribute('aria-busy');
 }
 document.addEventListener('click',event=>{
