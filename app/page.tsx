@@ -57,7 +57,9 @@ export default function HomePage() {
     : openable.length
       ? `開けられる手紙が${openable.length}通あります。`
       : featured
-        ? `封をした手紙が${sealed.length}通。いちばん近い開封は${remainingDays === 1 ? '明日' : `${remainingDays}日後`}です。`
+        ? featured.status === 'sealed' && featured.conditions.length
+          ? `封をした手紙が${sealed.length}通。次の手紙には追加の開封条件があります。`
+          : `封をした手紙が${sealed.length}通。いちばん近い開封は${remainingDays === 1 ? '明日' : `${remainingDays}日後`}です。`
         : '最初の手紙を書いて、封をしてみましょう。';
 
   return (

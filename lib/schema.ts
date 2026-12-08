@@ -120,6 +120,7 @@ export const capsules = pgTable('capsules', {
   targetDate: text(),
   onTrack: boolean(),
   repairLockedPeriod: text(),
+  extraConditions: jsonb().$type<NonNullable<Capsule['extraConditions']>>(),
   graduationRecord: jsonb().$type<NonNullable<Capsule['graduationRecord']>>(),
 });
 const balance = () => bigint({ mode: 'number' }).notNull();
@@ -174,6 +175,7 @@ export const ddl = [
   sql`CREATE TABLE IF NOT EXISTS capsules (id text PRIMARY KEY, "habitId" text NOT NULL REFERENCES habits DEFERRABLE INITIALLY DEFERRED, position integer NOT NULL, kind text NOT NULL, title text NOT NULL, body text NOT NULL, "createdDate" text NOT NULL, "openDate" text, "openedDate" text, "milestoneTarget" bigint, "authorType" text, "authorName" text NOT NULL, "hintRevealed" boolean, "targetDate" text, "onTrack" boolean)`,
   sql`ALTER TABLE checkins ADD COLUMN IF NOT EXISTS "viaRepair" boolean NOT NULL DEFAULT false`,
   sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS "repairLockedPeriod" text`,
+  sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS "extraConditions" jsonb`,
   sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS "graduationRecord" jsonb`,
   sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS recipient_id text REFERENCES users DEFERRABLE INITIALLY DEFERRED`,
   sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS reply_to_id text REFERENCES capsules DEFERRABLE INITIALLY DEFERRED`,

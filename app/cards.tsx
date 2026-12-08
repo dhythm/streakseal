@@ -1,5 +1,10 @@
 import { useRef } from 'react';
-import type { CapsuleView, HabitView, DashboardData } from '../lib/types';
+import type {
+  CapsuleView,
+  ConditionProgress,
+  HabitView,
+  DashboardData,
+} from '../lib/types';
 import type { Action } from './ui-types';
 import { Frost, Icon } from './art';
 import {
@@ -9,6 +14,7 @@ import {
   frequencyLabel,
   timelineStates,
   capsuleLabels,
+  conditionLabels,
   graduationStats,
 } from './labels';
 
@@ -355,6 +361,15 @@ export function HabitCard({
   );
 }
 
+function Conditions({ conditions }: { conditions: ConditionProgress[] }) {
+  return conditions.map(({ type, current, target, met }) => (
+    <p key={type} className="detail">
+      {conditionLabels[type].label} {current} / {target}
+      {conditionLabels[type].unit}（{met ? '達成' : '未達'}）
+    </p>
+  ));
+}
+
 function frostLines(item: Exclude<CapsuleView, { undelivered: true }>) {
   return item.hintRevealed
     ? Math.max(
@@ -409,15 +424,21 @@ export function FeaturedCapsule({
         </div>
       ) : (
         <div className="featured-foot">
-          <p className="countdown">
-            <span>あと</span>
-            <strong>{item.remainingDays}</strong>
-            <span>日</span>
-          </p>
+          {item.remainingDays > 0 && (
+            <p className="countdown">
+              <span>あと</span>
+              <strong>{item.remainingDays}</strong>
+              <span>日</span>
+            </p>
+          )}
           <p>
-            {dateLabel(item.openDate)}
-            に開封予定。それまで続けると、この霜が溶けます。
+            {item.conditions.length
+              ? item.remainingDays
+                ? `${dateLabel(item.openDate)}までの継続と追加条件の達成で開封できます。`
+                : '開封日までの継続を達成しました。追加条件の達成を待っています。'
+              : `${dateLabel(item.openDate)}に開封予定。それまで続けると、この霜が溶けます。`}
           </p>
+          <Conditions conditions={item.conditions} />
         </div>
       )}
     </div>
@@ -501,13 +522,21 @@ export function CapsuleCard({
             <strong>{item.remainingPeriods}</strong>
             <span>周期</span>
           </p>
+        ) : item.remainingDays === 0 ? (
+          <p className="detail">
+            開封日までの継続を達成しました。追加条件の達成を待っています。
+          </p>
         ) : (
           <p className="countdown">
             <span>あと</span>
             <strong>{item.remainingDays}</strong>
-            <span>日（{item.remainingPeriods}周期）で開封</span>
+            <span>
+              日（{item.remainingPeriods}周期）で
+              {item.conditions.length ? '開封予定日' : '開封'}
+            </span>
           </p>
         )}
+        <Conditions conditions={item.conditions} />
         {milestone && (
           <p className="detail">
             {item.milestoneTarget}周期続くと開きます（現在{item.progressPeriods}
@@ -515,6 +544,7 @@ export function CapsuleCard({
           </p>
         )}
         {anniversary &&
+          item.remainingDays > 0 &&
           (item.onTrack ? (
             <p className="detail is-on">ここまで欠けなく続いています</p>
           ) : (
@@ -568,12 +598,15 @@ export function CapsuleCard({
           {habit ? frequency[habit.frequency][1] : '周期'}続けていれば…
         </p>
         <p className="detail">
-          {dateLabel(item.firstMissedDate)}の周期に途切れていなければ、
-          {dateLabel(item.openDate)}に開けられました。
+          {item.extraConditions?.length
+            ? `${dateLabel(item.firstMissedDate)}の周期で継続が途切れました。`
+            : `${dateLabel(item.firstMissedDate)}の周期に途切れていなければ、${dateLabel(item.openDate)}に開けられました。`}
         </p>
         {item.rescuable && (
           <p className="detail freeze-hint">
-            お休み券でカバーすれば、開封できるようになります。
+            {item.extraConditions?.length
+              ? 'お休み券で欠けを補えます。開封には追加条件の達成も必要です。'
+              : 'お休み券でカバーすれば、開封できるようになります。'}
           </p>
         )}
       </>

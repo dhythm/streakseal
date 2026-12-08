@@ -10,6 +10,7 @@ import type {
   AuthProvider,
   CapsuleView,
   CapsuleState,
+  ExtraCondition,
   Category,
   Visibility,
   User,
@@ -38,6 +39,23 @@ import type {
   Wallet,
 } from './types';
 type Input = Record<string, unknown>;
+function validConditions(value: unknown): value is ExtraCondition[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= 2 &&
+    value.every(
+      (item: unknown) =>
+        object(item) &&
+        Object.keys(item).length === 2 &&
+        (item.type === 'cheers' || item.type === 'followers') &&
+        typeof item.target === 'number' &&
+        Number.isInteger(item.target) &&
+        item.target >= 1 &&
+        item.target <= 50,
+    ) &&
+    new Set(value.map((item) => item.type)).size === value.length
+  );
+}
 const isProvider = (value: unknown): value is AuthProvider =>
   value === 'line' || value === 'google';
 
@@ -541,6 +559,7 @@ export function domain(db: Database, backupKey: Buffer) {
         ...meta,
         status: 'sealed' as const,
         progressPeriods: maxStreak,
+        conditions: [],
         remainingPeriods: meta.milestoneTarget - maxStreak,
       };
     }
@@ -550,24 +569,40 @@ export function domain(db: Database, backupKey: Buffer) {
         !meta.repairLockedPeriod &&
         history(habit, meta.createdDate, today).every((row) => row.checked);
     }
-    if (today < meta.openDate) {
+    const conditions = (meta.extraConditions ?? []).map(({ type, target }) => {
+      const current =
+        type === 'cheers' ? cheerCount(habit.id) : followerCount(habit.ownerId);
+      return { type, target, current, met: current >= target };
+    });
+    const beforeDate = today < meta.openDate;
+    const missed = beforeDate
+      ? []
+      : history(habit, meta.createdDate, meta.openDate).filter(
+          (row) => !row.checked || row.periodKey === meta.repairLockedPeriod,
+        );
+    if (
+      beforeDate ||
+      (!missed.length && conditions.some((condition) => !condition.met))
+    ) {
       return {
         ...meta,
         status: 'sealed' as const,
-        remainingDays: (Date.parse(meta.openDate) - Date.parse(today)) / DAY,
+        conditions,
+        ...(!beforeDate && meta.kind === 'anniversary' && { onTrack: true }),
+        remainingDays: beforeDate
+          ? (Date.parse(meta.openDate) - Date.parse(today)) / DAY
+          : 0,
         ...(meta.hintRevealed ? { bodyLength: [...body].length } : {}),
-        remainingPeriods: periodsBetween(
-          today,
-          meta.openDate,
-          habit.frequency,
-          habit.weekdays,
-        ),
+        remainingPeriods: beforeDate
+          ? periodsBetween(
+              today,
+              meta.openDate,
+              habit.frequency,
+              habit.weekdays,
+            )
+          : 0,
       };
     }
-    const records = history(habit, meta.createdDate, meta.openDate);
-    const missed = records.filter(
-      (row) => !row.checked || row.periodKey === meta.repairLockedPeriod,
-    );
     if (!missed.length) return { ...meta, status: 'openable' as const };
     return {
       ...meta,
@@ -696,16 +731,24 @@ export function domain(db: Database, backupKey: Buffer) {
   function withCapsuleNotifications<Result>(
     change: () => Result,
     habitId?: string,
-    promisesOnly = false,
+    promisesOrConditionalOnly = false,
   ) {
     const ids = habitId ? new Set([habitId]) : ownedHabitIds();
+    return notifyCapsuleTransitions(
+      change,
+      (capsule) =>
+        (!promisesOrConditionalOnly ||
+          !!capsule.recipientId ||
+          !!capsule.extraConditions?.length) &&
+        (ids.has(capsule.habitId) || (!habitId && !!capsule.recipientId)),
+    );
+  }
+  function notifyCapsuleTransitions<Result>(
+    change: () => Result,
+    affected: (capsule: Capsule) => boolean,
+  ) {
     const pending = db.capsules
-      .filter(
-        (capsule) =>
-          !capsule.openedDate &&
-          (!promisesOnly || capsule.recipientId) &&
-          (ids.has(capsule.habitId) || (!habitId && capsule.recipientId)),
-      )
+      .filter((capsule) => !capsule.openedDate && affected(capsule))
       .map((capsule) => ({ capsule, before: capsuleState(capsule).status }));
     const result = change();
     for (const { capsule, before } of pending) {
@@ -724,7 +767,7 @@ export function domain(db: Database, backupKey: Buffer) {
       if (after !== 'openable') continue;
       const milestone = capsule.kind === 'milestone';
       notify(
-        db.currentUserId,
+        byId(db.habits, capsule.habitId).ownerId,
         milestone ? 'milestone' : 'openable',
         milestone
           ? `節目カプセル「${capsule.title}」に到達しました`
@@ -842,6 +885,12 @@ export function domain(db: Database, backupKey: Buffer) {
   }
   function createCapsule(input: Input) {
     requireUser();
+    const { extraConditions } = input;
+    if (extraConditions !== undefined && !validConditions(extraConditions))
+      fail(
+        400,
+        '追加条件は応援・フォロワー各1件まで、目標は1〜50の整数で指定してください。',
+      );
     if (input.replyToId !== undefined) {
       const parent = db.capsules.find((item) => item.id === input.replyToId);
       if (!parent) fail(400, '返信元のカプセルが見つかりません。');
@@ -859,7 +908,10 @@ export function domain(db: Database, backupKey: Buffer) {
           400,
           '返事は開封までの期間を指定した自分あての手紙にしてください。',
         );
-      return addCapsule(habit, input, { replyToId: parent.id });
+      return addCapsule(habit, input, {
+        replyToId: parent.id,
+        extraConditions,
+      });
     }
     const habit = ownHabit(input.habitId);
     const recipientId = input.recipientId;
@@ -870,7 +922,7 @@ export function domain(db: Database, backupKey: Buffer) {
         !db.users.some((user) => user.id === recipientId))
     )
       fail(400, '宛先には自分以外のユーザーを指定してください。');
-    return addCapsule(habit, input, { recipientId });
+    return addCapsule(habit, input, { recipientId, extraConditions });
   }
   function addCapsule(
     habit: Habit,
@@ -878,7 +930,8 @@ export function domain(db: Database, backupKey: Buffer) {
     {
       recipientId,
       replyToId,
-    }: { recipientId?: string; replyToId?: string } = {},
+      extraConditions,
+    }: Pick<Capsule, 'recipientId' | 'replyToId' | 'extraConditions'> = {},
   ) {
     const anniversary = Object.hasOwn(input, 'openOnDate');
     if (anniversary === Object.hasOwn(input, 'openAfterDays'))
@@ -906,6 +959,7 @@ export function domain(db: Database, backupKey: Buffer) {
       kind: anniversary ? 'anniversary' : 'letter',
       ...(recipientId && { recipientId }),
       ...(replyToId && { replyToId }),
+      ...(extraConditions?.length && { extraConditions }),
       habitId: habit.id,
       title: text(input.title),
       body: text(input.body),
@@ -1081,7 +1135,7 @@ export function domain(db: Database, backupKey: Buffer) {
       publicHabits: db.habits.filter(
         (habit) => habit.ownerId === user.id && published(habit),
       ).length,
-      followers: db.follows.filter((row) => row.followeeId === user.id).length,
+      followers: followerCount(user.id),
       following: db.follows.filter((row) => row.followerId === user.id).length,
       followedByMe: followedByMe(user.id),
     };
@@ -1279,32 +1333,50 @@ export function domain(db: Database, backupKey: Buffer) {
     if (trimmed && [...trimmed].length > 100)
       fail(400, 'コメントは100文字以内で入力してください。');
     const existing = myCheer(habitId);
-    if (!existing || (trimmed && trimmed !== existing.comment)) {
-      if (existing) db.cheers.splice(db.cheers.indexOf(existing), 1);
-      db.cheers.push({
-        habitId,
-        fromUserId: actor.id,
-        date: existing?.date ?? state().today,
-        ...(trimmed && { comment: trimmed }),
-      });
-    }
-    if (!existing) {
-      notify(
-        habit.ownerId,
-        'cheer',
-        `${actor.name}さんが「${habit.name}」を応援しました`,
-        habitId,
-      );
-    }
-    return { habitId, cheerCount: cheerCount(habitId), cheeredByMe: true };
+    return notifyCapsuleTransitions(
+      () => {
+        if (!existing || (trimmed && trimmed !== existing.comment)) {
+          if (existing) db.cheers.splice(db.cheers.indexOf(existing), 1);
+          db.cheers.push({
+            habitId,
+            fromUserId: actor.id,
+            date: existing?.date ?? state().today,
+            ...(trimmed && { comment: trimmed }),
+          });
+        }
+        if (!existing) {
+          notify(
+            habit.ownerId,
+            'cheer',
+            `${actor.name}さんが「${habit.name}」を応援しました`,
+            habitId,
+          );
+        }
+        return { habitId, cheerCount: cheerCount(habitId), cheeredByMe: true };
+      },
+      (capsule) =>
+        !existing &&
+        capsule.habitId === habitId &&
+        !!capsule.extraConditions?.some(({ type }) => type === 'cheers'),
+    );
+  }
+  function followerCount(id: string) {
+    return db.follows.filter((row) => row.followeeId === id).length;
   }
   function setFollowing(id: string, following: boolean) {
     const actor = requireUser();
     const user = byId(db.users, id);
     if (id === db.currentUserId) fail(400, '自分はフォローできません。');
     if (following && !followedByMe(id)) {
-      db.follows.push({ followerId: db.currentUserId, followeeId: id });
-      notify(id, 'follow', `${actor.name}さんがあなたをフォローしました`);
+      notifyCapsuleTransitions(
+        () => {
+          db.follows.push({ followerId: db.currentUserId, followeeId: id });
+          notify(id, 'follow', `${actor.name}さんがあなたをフォローしました`);
+        },
+        (capsule) =>
+          !!capsule.extraConditions?.some(({ type }) => type === 'followers') &&
+          byId(db.habits, capsule.habitId).ownerId === id,
+      );
     }
     if (!following)
       db.follows = db.follows.filter(
@@ -1577,6 +1649,9 @@ export function domain(db: Database, backupKey: Buffer) {
           typeof item.body === 'string' &&
           typeof item.title === 'string' &&
           typeof item.authorName === 'string' &&
+          (item.extraConditions === undefined ||
+            ((item.kind === 'letter' || item.kind === 'anniversary') &&
+              validConditions(item.extraConditions))) &&
           (item.kind === 'graduation' || item.graduationRecord === undefined) &&
           (item.hintRevealed === undefined ||
             typeof item.hintRevealed === 'boolean') &&

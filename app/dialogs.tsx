@@ -1,6 +1,6 @@
-import type { HabitView, User } from '../lib/types';
+import type { ExtraCondition, HabitView, User } from '../lib/types';
 import { categories } from '../lib/types';
-import { weekdayOptions } from './labels';
+import { conditionLabels, weekdayOptions } from './labels';
 import type { Action, Preview } from './ui-types';
 import { useState, useRef, useEffect } from 'react';
 
@@ -57,6 +57,9 @@ export function Dialogs({
   const [habitFrequency, setHabitFrequency] = useState('daily');
   const [weekdays, setWeekdays] = useState<number[]>([]);
   const [condition, setCondition] = useState('period');
+  const [targets, setTargets] = useState<
+    Partial<Record<ExtraCondition['type'], string>>
+  >({});
   const [authorType, setAuthorType] = useState('self');
   const [recipientId, setRecipientId] = useState('');
   const [doneSequence, setDoneSequence] = useState<number | null>(null);
@@ -94,6 +97,11 @@ export function Dialogs({
     if (Object.hasOwn(data, 'openAfterDays'))
       data.openAfterDays = Number(data.openAfterDays);
     if (data.recipientId === '') delete data.recipientId;
+    if (form.id === 'capsuleForm' && Object.keys(targets).length)
+      data.extraConditions = Object.entries(targets).map(([type, target]) => ({
+        type,
+        target: Number(target),
+      }));
     if (form.id === 'habitForm' && habitFrequency === 'weekdays') {
       if (!weekdays.length) return;
       data.weekdays = weekdays;
@@ -127,6 +135,7 @@ export function Dialogs({
         setAuthorType('self');
         setRecipientId('');
         setCondition('period');
+        setTargets({});
       }
       form.closest('dialog')?.close();
     });
@@ -436,6 +445,52 @@ export function Dialogs({
               min={minDate}
             />
           </label>
+          <fieldset className="visibility-options extra-conditions">
+            <legend>開封条件を追加（任意）</legend>
+            <p className="detail">
+              開封日までの継続に加え、選んだ条件をすべて満たすと開封できます。
+            </p>
+            {(['cheers', 'followers'] as const).map((type) => {
+              const { label, unit } = conditionLabels[type];
+              const selected = targets[type] !== undefined;
+              return (
+                <div key={type}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={selected}
+                      onChange={() => {
+                        const next = { ...targets };
+                        if (selected) delete next[type];
+                        else next[type] = '1';
+                        setTargets(next);
+                      }}
+                    />
+                    {type === 'cheers'
+                      ? 'この習慣への応援'
+                      : '自分のフォロワー'}
+                  </label>
+                  {selected && (
+                    <label>
+                      {label}の目標
+                      <input
+                        type="number"
+                        required
+                        min={1}
+                        max={50}
+                        step={1}
+                        value={targets[type]}
+                        onChange={(event) =>
+                          setTargets({ ...targets, [type]: event.target.value })
+                        }
+                      />
+                      {unit}
+                    </label>
+                  )}
+                </div>
+              );
+            })}
+          </fieldset>
           <p className="warning">
             作成すると、本文は開封まで誰にも（あなたにも）見られなくなります
           </p>

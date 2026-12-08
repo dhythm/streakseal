@@ -50,6 +50,10 @@ export const capsuleLabels = {
   anniversary: '記念日',
   letter: '手紙',
 };
+export const conditionLabels = {
+  cheers: { label: '応援', unit: '件' },
+  followers: { label: 'フォロワー', unit: '人' },
+};
 
 export function periodLabel(key: string, frequency: Frequency) {
   if (frequency === 'monthly')

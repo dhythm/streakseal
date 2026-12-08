@@ -125,7 +125,16 @@ export interface GraduationRecord {
   checkedPeriods: number;
   maxStreak: number;
 }
+export interface ExtraCondition {
+  type: 'cheers' | 'followers';
+  target: number;
+}
+export type ConditionProgress = ExtraCondition & {
+  current: number;
+  met: boolean;
+};
 interface CapsuleMeta {
+  extraConditions?: ExtraCondition[];
   graduationRecord?: GraduationRecord;
   replyToId?: string;
   recipientId?: string;
@@ -279,6 +288,7 @@ export type CapsuleState =
   | (MilestoneMeta & {
       status: 'sealed';
       progressPeriods: number;
+      conditions: ConditionProgress[];
       remainingPeriods: number;
     })
   | (DatedMeta &
@@ -286,6 +296,7 @@ export type CapsuleState =
         | {
             status: 'sealed';
             remainingDays: number;
+            conditions: ConditionProgress[];
             remainingPeriods: number;
             bodyLength?: number;
           }

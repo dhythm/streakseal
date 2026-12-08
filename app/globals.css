@@ -425,6 +425,9 @@ form > .primary { width: 100%; margin-top: 18px; padding-block: 13px; }
 .visibility-options legend { font-size: var(--t-xs); font-weight: 700; }
 .visibility-options label { display: flex; align-items: center; margin: 4px 0; }
 .visibility-options input { width: auto; accent-color: var(--ink); }
+.extra-conditions { display: grid; }
+.extra-conditions > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.extra-conditions input[type=number] { width: 5em; }
 
 .auth-area { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; overflow-wrap: anywhere; }
 #loginDialog .visibility-options { min-inline-size: 0; }
