@@ -56,7 +56,14 @@ export interface Follow {
   followerId: string;
   followeeId: string;
 }
+export interface Title {
+  id: string;
+  name: string;
+  description: string;
+  earned: boolean;
+}
 export interface UserSummary extends User {
+  titleName?: string;
   isCurrent: boolean;
   publicHabits: number;
   followers: number;
@@ -72,7 +79,7 @@ export interface DiscoverItem {
   weekdays?: number[];
   isDueToday: boolean;
   category: Category;
-  owner: Pick<User, 'id' | 'name'>;
+  owner: Pick<UserSummary, 'id' | 'name' | 'titleName'>;
   status: 'active' | 'broken';
   currentStreak: number;
   maxStreak: number;
@@ -84,6 +91,7 @@ export interface DiscoverItem {
 }
 export interface UserProfile {
   user: User;
+  titles: Title[];
   isCurrent: boolean;
   followers: number;
   following: number;

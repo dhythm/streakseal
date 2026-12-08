@@ -18,6 +18,7 @@ import type {
   Visibility,
   User,
   UserProfile,
+  Title,
   UserSummary,
   DiscoverItem,
   FeedData,
@@ -1422,9 +1423,75 @@ export function domain(db: Database, backupKey: Buffer) {
     db.cheers.find(
       (row) => row.habitId === id && row.fromUserId === db.currentUserId,
     );
-  function userSummary(user: User): UserSummary {
+  function titlesFor(userId: string): Title[] {
+    const { today } = state();
+    const habits = db.habits.filter((habit) => habit.ownerId === userId);
+    const ids = new Set(habits.map((habit) => habit.id));
+    let best = 0;
+    let checked = 0;
+    let active = 0;
+    for (const habit of habits) {
+      const asOf = habit.graduatedAt ?? today;
+      const records = history(habit, habit.createdDate, asOf, true);
+      checked += records.filter((row) => row.checked).length;
+      const { maxStreak, status } = habitViewAt(habit, asOf, records);
+      best = Math.max(best, maxStreak);
+      if (!habit.archived && !habit.graduatedAt && status === 'active')
+        active++;
+    }
+    const opened = db.capsules.filter(
+      (capsule) =>
+        ids.has(capsule.habitId) &&
+        capsule.kind === 'milestone' &&
+        capsule.openedDate,
+    ).length;
+    const sent = db.cheers.filter(
+      (cheer) => cheer.fromUserId === userId,
+    ).length;
+    return [
+      {
+        id: 'streak100',
+        name: '100周期の到達者',
+        description: 'ひとつの習慣を100周期連続で続ける',
+        earned: best >= 100,
+      },
+      {
+        id: 'streak30',
+        name: '30周期の到達者',
+        description: 'ひとつの習慣を30周期連続で続ける',
+        earned: best >= 30,
+      },
+      {
+        id: 'total365',
+        name: '年間継続者',
+        description: '全習慣で合計365周期をチェックする',
+        earned: checked >= 365,
+      },
+      {
+        id: 'milestone3',
+        name: '節目コレクター',
+        description: '節目カプセルを3件開封する',
+        earned: opened >= 3,
+      },
+      {
+        id: 'habits3',
+        name: '三つの習慣の人',
+        description: '3つの習慣を同時に継続する',
+        earned: active >= 3,
+      },
+      {
+        id: 'cheerer10',
+        name: '応援の達人',
+        description: '応援を10件送る',
+        earned: sent >= 10,
+      },
+    ];
+  }
+  function userSummary(user: User, titles = titlesFor(user.id)): UserSummary {
+    const titleName = titles.find((title) => title.earned)?.name;
     return {
       ...user,
+      ...(titleName && { titleName }),
       isCurrent: user.id === db.currentUserId,
       publicHabits: db.habits.filter(
         (habit) => habit.ownerId === user.id && published(habit),
@@ -1437,7 +1504,7 @@ export function domain(db: Database, backupKey: Buffer) {
   function users() {
     return {
       currentUserId: db.currentUserId,
-      users: db.users.map(userSummary),
+      users: db.users.map((user) => userSummary(user)),
     };
   }
   function profile({ id, name, bio }: User) {
@@ -1498,7 +1565,7 @@ export function domain(db: Database, backupKey: Buffer) {
   }
   function discoverItem(
     habit: Habit,
-    { id, name }: User,
+    { id, name, titleName }: DiscoverItem['owner'],
     today: string,
     records?: HistoryEntry[],
   ): DiscoverItem {
@@ -1517,7 +1584,7 @@ export function domain(db: Database, backupKey: Buffer) {
       ...(habit.lineage && { lineage: habit.lineage }),
       isDueToday,
       category: habit.category,
-      owner: { id, name },
+      owner: { id, name, ...(titleName && { titleName }) },
       status,
       currentStreak,
       maxStreak,
@@ -1530,7 +1597,9 @@ export function domain(db: Database, backupKey: Buffer) {
   }
   function userProfile(id: string): UserProfile {
     const user = byId(db.users, id);
-    const { followers, following, followedByMe, isCurrent } = userSummary(user);
+    const titles = titlesFor(id);
+    const summary = userSummary(user, titles);
+    const { followers, following, followedByMe, isCurrent } = summary;
     const { today } = state();
     let totalCheckedPeriods = 0;
     const habits = db.habits
@@ -1539,7 +1608,7 @@ export function domain(db: Database, backupKey: Buffer) {
         const asOf = habit.graduatedAt ?? today;
         const records = history(habit, habit.createdDate, asOf, true);
         totalCheckedPeriods += records.filter((row) => row.checked).length;
-        const item = discoverItem(habit, user, asOf, records);
+        const item = discoverItem(habit, summary, asOf, records);
         if (habit.graduatedAt) {
           const certificate = db.capsules.find(
             (capsule) =>
@@ -1561,6 +1630,7 @@ export function domain(db: Database, backupKey: Buffer) {
     );
     return {
       user: profile(user),
+      titles,
       isCurrent,
       followers,
       following,
@@ -1654,6 +1724,7 @@ export function domain(db: Database, backupKey: Buffer) {
     if (category !== undefined) categoryOf(category);
     const term = q?.toLowerCase();
     const { today } = state();
+    const owners = new Map<string, UserSummary>();
     return db.habits
       .filter(
         (habit) =>
@@ -1672,7 +1743,9 @@ export function domain(db: Database, backupKey: Buffer) {
           )
         )
           return [];
-        return [discoverItem(habit, owner, today)];
+        const summary = owners.get(owner.id) ?? userSummary(owner);
+        owners.set(owner.id, summary);
+        return [discoverItem(habit, summary, today)];
       })
       .sort(
         (first, second) =>
@@ -1749,7 +1822,7 @@ export function domain(db: Database, backupKey: Buffer) {
     requireUser();
     const following = db.users
       .filter((user) => followedByMe(user.id))
-      .map(userSummary);
+      .map((user) => userSummary(user));
     const items: FeedItem[] = [];
     for (const habit of db.habits) {
       const owner = following.find((user) => user.id === habit.ownerId);

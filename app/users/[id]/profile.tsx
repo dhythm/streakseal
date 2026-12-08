@@ -82,6 +82,21 @@ export default function Profile({ initial }: { initial: UserProfile }) {
         </div>
       </section>
       <section className="section">
+        <Heading title="称号" />
+        <ul className="title-list">
+          {profile.titles.map((title) => (
+            <li key={title.id}>
+              {title.earned ? (
+                <strong>{title.name}</strong>
+              ) : (
+                <span className="detail">未獲得</span>
+              )}
+              <p className="detail">{title.description}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section className="section">
         <Heading
           title="公開中の挑戦"
           count={{ id: 'publicHabitCount', value: habits.length }}

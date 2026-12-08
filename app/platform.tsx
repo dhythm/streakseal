@@ -82,6 +82,11 @@ export function Challenge({
       <p className="detail">
         <ProfileLink {...item.owner} />
         さんの挑戦
+        {item.owner.titleName && (
+          <span className="platform-badge owner-title">
+            {item.owner.titleName}
+          </span>
+        )}
       </p>
       <h3>{item.name}</h3>
       {item.lineage && <Lineage lineage={item.lineage} />}
