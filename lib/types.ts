@@ -14,6 +14,20 @@ export interface User {
   name: string;
   bio: string;
 }
+export type AuthProvider = 'line' | 'google';
+export interface Account {
+  id: string;
+  userId: string;
+  providerId: AuthProvider;
+  accountId: string;
+  createdAt: string;
+}
+export interface Session {
+  token: string;
+  userId: string;
+  expiresAt: string;
+  createdAt: string;
+}
 export interface Cheer {
   habitId: string;
   fromUserId: string;
@@ -113,6 +127,8 @@ export interface SupportRequest {
 }
 export type PeriodRecords = Record<string, Set<string>>;
 export interface Database {
+  accounts: Account[];
+  sessions: Session[];
   users: User[];
   currentUserId: string;
   follows: Follow[];
@@ -130,7 +146,7 @@ export interface Database {
   prechecks: PeriodRecords;
 }
 type RecordKey = 'checkins' | 'freezes' | 'prechecks';
-export type Backup = Omit<Database, RecordKey> &
+export type Backup = Omit<Database, RecordKey | 'sessions'> &
   Record<RecordKey, Record<string, string[]>> & {
     app: 'streakseal';
     version: 2;

@@ -1,4 +1,12 @@
 import { object } from './validation';
+import { parseSessionToken, withActor } from './auth';
+import store from './store';
+
+export async function withRequestUser<T>(request: Request, operation: () => T) {
+  const token = parseSessionToken(request);
+  const userId = token ? await store.sessionUser(token) : null;
+  return withActor(userId, async () => operation());
+}
 
 export async function readJson(
   request: Request,
@@ -30,7 +38,10 @@ export async function readJson(
 export async function handle(operation: () => unknown) {
   const headers = { 'Cache-Control': 'no-store' };
   try {
-    return Response.json(await operation(), { headers });
+    const result = await operation();
+    return result instanceof Response
+      ? result
+      : Response.json(result, { headers });
   } catch (err) {
     if (object(err) && typeof err.status === 'number' && err.status) {
       return Response.json(

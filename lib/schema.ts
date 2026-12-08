@@ -9,6 +9,7 @@ import {
   text,
 } from 'drizzle-orm/pg-core';
 import type {
+  AuthProvider,
   Capsule,
   Database,
   Frequency,
@@ -24,6 +25,23 @@ export const users = pgTable('users', {
   position: position(),
   name: text().notNull(),
   bio: text().notNull(),
+});
+export const accounts = pgTable('accounts', {
+  id: text().primaryKey(),
+  position: position(),
+  userId: text()
+    .notNull()
+    .references(() => users.id),
+  providerId: text().$type<AuthProvider>().notNull(),
+  accountId: text().notNull(),
+  createdAt: text().notNull(),
+});
+export const sessions = pgTable('sessions', {
+  token: text().primaryKey(),
+  position: position(),
+  userId: text().notNull(),
+  expiresAt: text().notNull(),
+  createdAt: text().notNull(),
 });
 export const follows = pgTable(
   'follows',
@@ -119,6 +137,8 @@ export const ddl = [
   sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS visibility text`,
   sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS category text`,
   sql`CREATE TABLE IF NOT EXISTS users (id text PRIMARY KEY, position integer NOT NULL, name text NOT NULL, bio text NOT NULL)`,
+  sql`CREATE TABLE IF NOT EXISTS accounts (id text PRIMARY KEY, position integer NOT NULL, "userId" text NOT NULL REFERENCES users DEFERRABLE INITIALLY DEFERRED, "providerId" text NOT NULL, "accountId" text NOT NULL, "createdAt" text NOT NULL)`,
+  sql`CREATE TABLE IF NOT EXISTS sessions (token text PRIMARY KEY, position integer NOT NULL, "userId" text NOT NULL, "expiresAt" text NOT NULL, "createdAt" text NOT NULL)`,
   sql`CREATE TABLE IF NOT EXISTS follows ("followerId" text NOT NULL, "followeeId" text NOT NULL, PRIMARY KEY ("followerId", "followeeId"))`,
   sql`CREATE TABLE IF NOT EXISTS cheers ("habitId" text NOT NULL REFERENCES habits DEFERRABLE INITIALLY DEFERRED, "fromUserId" text NOT NULL, date text NOT NULL, PRIMARY KEY ("habitId", "fromUserId"))`,
   sql`CREATE TABLE IF NOT EXISTS checkins ("habitId" text NOT NULL REFERENCES habits DEFERRABLE INITIALLY DEFERRED, "periodKey" text NOT NULL, checked boolean NOT NULL, "viaFreeze" boolean NOT NULL, "viaAdvance" boolean NOT NULL, PRIMARY KEY ("habitId", "periodKey"))`,

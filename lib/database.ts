@@ -3,9 +3,10 @@ import { getTableColumns, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { drizzle, type PgliteDatabase } from 'drizzle-orm/pglite';
 import { initialData } from './domain';
+import { actorId } from './auth';
 import { defaultUsers } from './seed';
 import * as schema from './schema';
-import type { Capsule, Database, PeriodRecords } from './types';
+import type { Capsule, Database, PeriodRecords, Session } from './types';
 
 type Transaction = Parameters<Parameters<PgliteDatabase['transaction']>[0]>[0];
 
@@ -148,8 +149,24 @@ async function load(tx: Transaction): Promise<Database> {
   }
   return {
     users,
-    currentUserId:
-      typeof state.currentUserId === 'string' ? state.currentUserId : 'me',
+    currentUserId: 'me',
+    accounts: (
+      await tx.select().from(schema.accounts).orderBy(schema.accounts.position)
+    ).map(({ id, userId, providerId, accountId, createdAt }) => ({
+      id,
+      userId,
+      providerId,
+      accountId,
+      createdAt,
+    })),
+    sessions: (
+      await tx.select().from(schema.sessions).orderBy(schema.sessions.position)
+    ).map(({ token, userId, expiresAt, createdAt }): Session => ({
+      token,
+      userId,
+      expiresAt,
+      createdAt,
+    })),
     follows: await tx
       .select()
       .from(schema.follows)
@@ -180,6 +197,8 @@ function rows(data: Database) {
   return {
     habits: ordered(data.habits),
     users: ordered(data.users),
+    accounts: ordered(data.accounts),
+    sessions: ordered(data.sessions),
     follows: data.follows,
     cheers: data.cheers,
     capsules: ordered(data.capsules),
@@ -204,7 +223,6 @@ function rows(data: Database) {
     gachaHistory: newestFirst(data.gachaLog),
     appState: [
       { key: 'dayOffset', value: data.dayOffset },
-      { key: 'currentUserId', value: data.currentUserId },
       { key: 'settledDate', value: data.settledDate },
     ],
   };
@@ -252,6 +270,20 @@ async function sync<Table extends PgTable>(
 
 async function save(tx: Transaction, before: Rows | undefined, after: Rows) {
   await sync(tx, schema.users, ['id'], before?.users ?? [], after.users);
+  await sync(
+    tx,
+    schema.accounts,
+    ['id'],
+    before?.accounts ?? [],
+    after.accounts,
+  );
+  await sync(
+    tx,
+    schema.sessions,
+    ['token'],
+    before?.sessions ?? [],
+    after.sessions,
+  );
   await sync(
     tx,
     schema.follows,
@@ -350,6 +382,8 @@ export async function transact<Result>(operation: (data: Database) => Result) {
   ));
   return db.transaction(async (tx) => {
     const data = await load(tx);
+    const actor = actorId();
+    if (actor !== undefined) data.currentUserId = actor ?? '';
     const before = structuredClone(rows(data));
     const result = operation(data);
     await save(tx, before, rows(data));

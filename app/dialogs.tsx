@@ -99,6 +99,7 @@ export function Dialogs({
       );
     }
     const destinations: Record<string, [string, string]> = {
+      loginForm: ['auth/login', 'ログインしました'],
       habitForm: ['habits', '習慣を追加しました'],
       capsuleForm: ['capsules', 'メッセージを封印しました'],
       requestForm: ['support-requests', '応援リクエストを作成しました'],
@@ -116,6 +117,44 @@ export function Dialogs({
   }
   return (
     <>
+      <dialog id="loginDialog" aria-labelledby="loginTitle">
+        <form id="loginForm" onSubmit={submit}>
+          <div className="formhead">
+            <h2 id="loginTitle">ログイン</h2>
+            <button type="button" onClick={close} aria-label="閉じる">
+              ×
+            </button>
+          </div>
+          <p className="detail">
+            モックログインです。実際の LINE／Google
+            アカウントとは連携しません。プロバイダと表示名の組み合わせがアカウントになります。初めての名前ではアカウントを作成し、同じ名前ではそのアカウントでログインします。
+          </p>
+          <fieldset className="visibility-options">
+            <legend>プロバイダ</legend>
+            <label>
+              <input type="radio" name="provider" value="line" />
+              LINE
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="provider"
+                value="google"
+                defaultChecked
+              />
+              Google
+            </label>
+          </fieldset>
+          <label>
+            表示名
+            <input type="text" name="name" required />
+          </label>
+          <p className="detail">
+            例：Google＋「自分」、LINE＋「ミホ」で、はじめから入っているアカウントに入れます。
+          </p>
+          <button className="primary">ログインする</button>
+        </form>
+      </dialog>
       <dialog id="requestDialog" aria-labelledby="requestTitle">
         <form id="requestForm" onSubmit={submit}>
           <div className="formhead">

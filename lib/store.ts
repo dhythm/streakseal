@@ -9,7 +9,10 @@ function command<Args extends unknown[], Result>(
 }
 const store = {
   users: command((store) => store.users),
-  switchUser: command((store) => store.switchUser),
+  signIn: command((store) => store.signIn),
+  signOut: command((store) => store.signOut),
+  sessionUser: command((store) => store.sessionUser),
+  me: command((store) => store.me),
   discover: command((store) => store.discover),
   cheer: command((store) => store.cheer),
   follow: command((store) => store.follow),

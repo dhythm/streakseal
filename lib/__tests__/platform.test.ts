@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, expect, it } from 'vitest';
 import { closeDatabase } from '../database';
 import store from '../store';
+import { withActor } from '../auth';
 
 afterAll(closeDatabase);
 beforeEach(async () => {
@@ -68,8 +69,7 @@ it('応援は冪等で、発見と所有者の習慣一覧に同じ件数が表�
   await expect(store.cheer('sora-weight')).rejects.toMatchObject({
     status: 400,
   });
-  await store.switchUser('aoi');
-  expect(await store.habits()).toContainEqual(
+  expect(await withActor('aoi', store.habits)).toContainEqual(
     expect.objectContaining({ id: 'aoi-piano', cheerCount: 2 }),
   );
 });
@@ -97,10 +97,10 @@ it('フィードはフォロー中の公開習慣の開始・開封・応援を�
       }),
     ]),
   );
-  await store.switchUser('miho');
-  await store.setHabitVisibility('miho-book', 'private');
-  await store.setHabitArchived('miho-knit', true);
-  await store.switchUser('me');
+  await withActor('miho', async () => {
+    await store.setHabitVisibility('miho-book', 'private');
+    await store.setHabitArchived('miho-knit', true);
+  });
   expect(
     (await store.feed()).items.every((item) => item.userId === 'kenji'),
   ).toBe(true);
@@ -131,56 +131,57 @@ it('フォローと解除は冪等で、集計とフィードに反映される'
   await expect(store.unfollow('me')).rejects.toMatchObject({ status: 400 });
 });
 
-it('切替後は自分の習慣だけを扱え、トークンによる返信は可能', async () => {
-  await expect(store.switchUser('missing')).rejects.toMatchObject({
-    status: 404,
-  });
-  expect(await store.switchUser('miho')).toMatchObject({
-    currentUserId: 'miho',
-  });
-  expect((await store.habits()).map((item) => item.id)).toEqual([
-    'miho-book',
-    'miho-knit',
-  ]);
-  expect(
-    (await store.report('month')).perHabit.map((item) => item.habitId),
-  ).toEqual(['miho-book', 'miho-knit']);
-  expect(
-    (await store.capsules()).every((item) => item.habitId.startsWith('miho-')),
-  ).toBe(true);
-  expect(await store.supportRequests()).toEqual([]);
-  for (const operation of [
-    () => store.checkin('run'),
-    () => store.applyFreeze('run'),
-    () => store.advanceCheckin('run'),
-    () => store.moveHabit('run', 'up'),
-    () => store.setHabitArchived('run', true),
-    () => store.setHabitVisibility('run', 'private'),
-    () => store.createCapsule({ habitId: 'run' }),
-    () => store.openCapsule('letter-a'),
-    () => store.useHint('letter-a'),
-    () => store.createSupportRequest({ habitId: 'run' }),
-  ])
-    await expect(operation()).rejects.toMatchObject({ status: 403 });
-  const reply = await store.respondSupportRequest('demo-request', {
-    authorName: 'ミホ',
-    title: '応援',
-    body: '秘密',
-    openAfterDays: 7,
-  });
-  expect(reply).toMatchObject({ habitId: 'english', status: 'sealed' });
-  expect(reply).not.toHaveProperty('body');
-});
+it('ログイン中は自分の習慣だけを扱え、トークンによる返信は可能', () =>
+  withActor('miho', async () => {
+    expect(await store.users()).toMatchObject({
+      currentUserId: 'miho',
+    });
+    expect((await store.habits()).map((item) => item.id)).toEqual([
+      'miho-book',
+      'miho-knit',
+    ]);
+    expect(
+      (await store.report('month')).perHabit.map((item) => item.habitId),
+    ).toEqual(['miho-book', 'miho-knit']);
+    expect(
+      (await store.capsules()).every((item) =>
+        item.habitId.startsWith('miho-'),
+      ),
+    ).toBe(true);
+    expect(await store.supportRequests()).toEqual([]);
+    for (const operation of [
+      () => store.checkin('run'),
+      () => store.applyFreeze('run'),
+      () => store.advanceCheckin('run'),
+      () => store.moveHabit('run', 'up'),
+      () => store.setHabitArchived('run', true),
+      () => store.setHabitVisibility('run', 'private'),
+      () => store.createCapsule({ habitId: 'run' }),
+      () => store.openCapsule('letter-a'),
+      () => store.useHint('letter-a'),
+      () => store.createSupportRequest({ habitId: 'run' }),
+    ])
+      await expect(operation()).rejects.toMatchObject({ status: 403 });
+    const reply = await store.respondSupportRequest('demo-request', {
+      authorName: 'ミホ',
+      title: '応援',
+      body: '秘密',
+      openAfterDays: 7,
+    });
+    expect(reply).toMatchObject({ habitId: 'english', status: 'sealed' });
+    expect(reply).not.toHaveProperty('body');
+  }));
 
-it('v2バックアップでユーザー・フォロー・応援・選択を復元する', async () => {
-  await store.switchUser('sora');
-  await store.follow('miho');
-  await store.cheer('miho-knit');
-  const backup = await store.exportData();
+it('v2バックアップでユーザー・フォロー・応援は復元し、選択は復元しない', async () => {
+  const backup = await withActor('sora', async () => {
+    await store.follow('miho');
+    await store.cheer('miho-knit');
+    return store.exportData();
+  });
   expect(backup.version).toBe(2);
   await store.reset();
   await store.importData(JSON.parse(JSON.stringify(backup)));
-  expect(await store.exportData()).toEqual(backup);
+  expect(await store.exportData()).toEqual({ ...backup, currentUserId: 'me' });
   for (const invalid of [
     { users: [] },
     { users: [...backup.users, backup.users[0]] },
@@ -194,7 +195,7 @@ it('v2バックアップでユーザー・フォロー・応援・選択を復�
     await expect(
       store.importData({ ...backup, ...invalid }),
     ).rejects.toMatchObject({ status: 400 });
-  expect(await store.exportData()).toEqual(backup);
+  expect(await store.exportData()).toEqual({ ...backup, currentUserId: 'me' });
   await store.importData({ ...backup, currentUserId: undefined });
   expect((await store.users()).currentUserId).toBe('me');
 });

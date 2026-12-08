@@ -73,15 +73,6 @@ it('同時にチェックインしても同じ周期にスピンを二重付与�
   expect((await store.wallet()).spins).toBe(before.spins + 1);
 });
 
-it('DBを開き直しても選択したユーザーを保持する', async () => {
-  directory = await mkdtemp(join(tmpdir(), 'streakseal-'));
-  vi.stubEnv('STREAKSEAL_DATA_DIR', directory);
-  await store.switchUser('kenji');
-  await closeDatabase();
-  expect((await store.users()).currentUserId).toBe('kenji');
-  expect(await store.habits()).toMatchObject([{ id: 'kenji-gym' }]);
-});
-
 it('旧DBの習慣と時計を保持し、ユーザーと新しい列を補う', async () => {
   directory = await mkdtemp(join(tmpdir(), 'streakseal-'));
   vi.stubEnv('STREAKSEAL_DATA_DIR', directory);

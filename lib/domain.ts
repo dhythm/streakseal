@@ -3,6 +3,8 @@ import seed from './seed';
 import { categories } from './types';
 import { object } from './validation';
 import type {
+  Account,
+  AuthProvider,
   CapsuleView,
   Category,
   Visibility,
@@ -31,6 +33,8 @@ import type {
   Wallet,
 } from './types';
 type Input = Record<string, unknown>;
+const isProvider = (value: unknown): value is AuthProvider =>
+  value === 'line' || value === 'google';
 
 const DAY = 86400000;
 const isCategory = (value: unknown): value is Category =>
@@ -140,6 +144,7 @@ export function domain(db: Database) {
     );
   }
   function wallet(): DashboardData['wallet'] {
+    requireUser();
     state();
     const nearLimit = (Object.keys(ticketLimits) as LimitedTicket[]).filter(
       (ticket) => db.wallet[ticket] >= ticketLimits[ticket] - 1,
@@ -151,7 +156,11 @@ export function domain(db: Database) {
       nearLimit,
     };
   }
-  const currentUser = () => byId(db.users, db.currentUserId);
+  const currentUser = () =>
+    db.users.find((user) => user.id === db.currentUserId);
+  function requireUser() {
+    return currentUser() ?? fail(401, 'ログインが必要です。');
+  }
   const ownedHabits = () =>
     db.habits.filter((habit) => habit.ownerId === db.currentUserId);
   const ownedHabitIds = () => new Set(ownedHabits().map((habit) => habit.id));
@@ -172,6 +181,7 @@ export function domain(db: Database) {
   const cheerCount = (id: string) =>
     db.cheers.filter((cheer) => cheer.habitId === id).length;
   function gachaHistory(): DashboardData['history'] {
+    requireUser();
     return db.gachaLog.slice(0, 20);
   }
   function changeTicket(
@@ -185,6 +195,7 @@ export function domain(db: Database) {
     db.ticketLog.unshift({ date, action, ticket, label });
   }
   function spin() {
+    requireUser();
     const { today } = state();
     if (!db.wallet.spins) fail(400, 'スピン権がありません。');
     const roll = Math.random();
@@ -381,13 +392,14 @@ export function domain(db: Database) {
     };
   }
   function createHabit(input: Input) {
+    requireUser();
     const name = text(input.name);
     const frequency = input.frequency;
     if (!isFrequency(frequency)) fail(400, '頻度を選んでください。');
     const habit: Habit = {
       id: randomUUID(),
       name,
-      ownerId: currentUser().id,
+      ownerId: db.currentUserId,
       visibility: visibilityOf(
         input.visibility === undefined ? 'public' : input.visibility,
       ),
@@ -407,19 +419,23 @@ export function domain(db: Database) {
     return habitView(habit);
   }
   function habits() {
+    requireUser();
     return ownedHabits().map(habitView);
   }
   function setHabitVisibility(id: string, visibility: unknown) {
+    requireUser();
     const habit = ownHabit(id);
     habit.visibility = visibilityOf(visibility);
     return habitView(habit);
   }
   function setHabitArchived(id: string, archived: boolean) {
+    requireUser();
     const habit = ownHabit(id);
     habit.archived = archived;
     return habitView(habit);
   }
   function moveHabit(id: string, direction: unknown) {
+    requireUser();
     const rows = db.habits;
     const habit = ownHabit(id);
     const index = rows.indexOf(habit);
@@ -454,6 +470,7 @@ export function domain(db: Database) {
     }
   }
   function checkin(id: string) {
+    requireUser();
     const habit = ownHabit(id);
     const key = periodKey(state().today, habit.frequency);
     if (db.checkins[id].has(key) || db.prechecks[id].has(key))
@@ -465,6 +482,7 @@ export function domain(db: Database) {
     return view;
   }
   function applyFreeze(id: string, periodKey?: unknown) {
+    requireUser();
     const habit = ownHabit(id);
     const today = state().today;
     if (!db.wallet.freeze) fail(400, 'お休み券がありません');
@@ -479,6 +497,7 @@ export function domain(db: Database) {
     return habitView(habit);
   }
   function advanceCheckin(id: string) {
+    requireUser();
     const habit = ownHabit(id);
     if (!db.wallet.advance) fail(400, '前倒しクリア券がありません。');
     if (habitView(habit).status === 'broken')
@@ -498,6 +517,7 @@ export function domain(db: Database) {
     return habitView(habit);
   }
   function useHint(id: string) {
+    requireUser();
     const capsule = byId(db.capsules, id);
     ownHabit(capsule.habitId);
     if (!db.wallet.hint) fail(400, 'ヒント券がありません。');
@@ -512,6 +532,7 @@ export function domain(db: Database) {
     return capsuleView(capsule);
   }
   function createCapsule(input: Input) {
+    requireUser();
     return addCapsule(ownHabit(input.habitId), input);
   }
   function addCapsule(habit: Habit, input: Input) {
@@ -559,12 +580,14 @@ export function domain(db: Database) {
     };
   }
   function supportRequests() {
+    requireUser();
     const ids = ownedHabitIds();
     return db.supportRequests
       .filter((item) => ids.has(item.habitId))
       .map(supportRequestView);
   }
   function createSupportRequest({ habitId, note }: Input) {
+    requireUser();
     const habit = ownHabit(habitId);
     const request: SupportRequest = {
       token: randomBytes(12).toString('base64url'),
@@ -578,6 +601,7 @@ export function domain(db: Database) {
     return supportRequestView(request);
   }
   function respondSupportRequest(token: string, input: Input) {
+    requireUser();
     const request = db.supportRequests.find((row) => row.token === token);
     if (!request) fail(404, '応援リクエストが見つかりません。');
     if (request.status === 'fulfilled')
@@ -591,6 +615,7 @@ export function domain(db: Database) {
     return capsule;
   }
   function openCapsule(id: string) {
+    requireUser();
     const capsule = byId(db.capsules, id);
     ownHabit(capsule.habitId);
     if (capsuleView(capsule).status !== 'openable')
@@ -599,6 +624,7 @@ export function domain(db: Database) {
     return capsuleView(capsule);
   }
   function advance(days: unknown) {
+    requireUser();
     if (
       typeof days !== 'number' ||
       !Number.isSafeInteger(days) ||
@@ -610,6 +636,7 @@ export function domain(db: Database) {
     return state();
   }
   function report(range: unknown): Report {
+    requireUser();
     if (range !== 'week' && range !== 'month')
       fail(400, '期間は week または month を指定してください。');
     const endDate = state().today;
@@ -714,9 +741,61 @@ export function domain(db: Database) {
       users: db.users.map(userSummary),
     };
   }
-  function switchUser(userId: unknown) {
-    db.currentUserId = byId(db.users, userId).id;
-    return users();
+  function profile({ id, name, bio }: User) {
+    return { id, name, bio };
+  }
+  function me() {
+    const user = currentUser();
+    return { user: user ? profile(user) : null };
+  }
+  function signIn({ provider, name: inputName }: Input) {
+    if (!isProvider(provider)) fail(400, 'プロバイダが正しくありません。');
+    const name = text(inputName);
+    const { today } = state();
+    const account = db.accounts.find(
+      (row) => row.providerId === provider && row.accountId === name,
+    );
+    let user: User;
+    if (account) {
+      user = byId(db.users, account.userId);
+    } else {
+      const existing = db.users.find(
+        (candidate) =>
+          candidate.name === name &&
+          !db.accounts.some(
+            (row) => row.userId === candidate.id && row.providerId === provider,
+          ),
+      );
+      user = existing ?? { id: randomUUID(), name, bio: '' };
+      if (!existing) db.users.push(user);
+      db.accounts.push({
+        id: randomUUID(),
+        userId: user.id,
+        providerId: provider,
+        accountId: name,
+        createdAt: today,
+      });
+    }
+    const token = randomBytes(24).toString('base64url');
+    db.sessions.push({
+      token,
+      userId: user.id,
+      createdAt: today,
+      expiresAt: addDays(today, 30),
+    });
+    return { user: profile(user), token };
+  }
+  function signOut(token: unknown) {
+    db.sessions = db.sessions.filter((session) => session.token !== token);
+    return { ok: true };
+  }
+  function sessionUser(token: unknown) {
+    if (typeof token !== 'string') return null;
+    const session = db.sessions.find((row) => row.token === token);
+    if (!session) return null;
+    if (session.expiresAt >= state().today) return session.userId;
+    signOut(token);
+    return null;
   }
   function discover({
     q,
@@ -776,6 +855,7 @@ export function domain(db: Database) {
       );
   }
   function cheer(habitId: string) {
+    requireUser();
     const habit = byId(db.habits, habitId);
     if (habit.ownerId === db.currentUserId)
       fail(400, '自分の挑戦には応援できません。');
@@ -790,6 +870,7 @@ export function domain(db: Database) {
     return { habitId, cheerCount: cheerCount(habitId), cheeredByMe: true };
   }
   function setFollowing(id: string, following: boolean) {
+    requireUser();
     const user = byId(db.users, id);
     if (id === db.currentUserId) fail(400, '自分はフォローできません。');
     if (following && !followedByMe(id))
@@ -801,6 +882,7 @@ export function domain(db: Database) {
     return userSummary(user);
   }
   function feed(): FeedData {
+    requireUser();
     const following = db.users
       .filter((user) => followedByMe(user.id))
       .map(userSummary);
@@ -842,6 +924,7 @@ export function domain(db: Database) {
     };
   }
   function exportData(): Backup {
+    requireUser();
     const exportedAt = state().today;
     const serialize = (records: PeriodRecords) =>
       Object.fromEntries(
@@ -851,13 +934,26 @@ export function domain(db: Database) {
       app: 'streakseal',
       version: 2,
       exportedAt,
-      ...db,
+      users: db.users,
+      accounts: db.accounts,
+      currentUserId: db.currentUserId,
+      follows: db.follows,
+      cheers: db.cheers,
+      dayOffset: db.dayOffset,
+      settledDate: db.settledDate,
+      habits: db.habits,
+      capsules: db.capsules,
+      wallet: db.wallet,
+      ticketLog: db.ticketLog,
+      gachaLog: db.gachaLog,
+      supportRequests: db.supportRequests,
       checkins: serialize(db.checkins),
       freezes: serialize(db.freezes),
       prechecks: serialize(db.prechecks),
     });
   }
   function importData(data: unknown) {
+    requireUser();
     const count = (value: unknown): value is number =>
       typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
     const identifier = (value: unknown): value is string =>
@@ -870,6 +966,7 @@ export function domain(db: Database) {
       fail(400, 'バックアップのバージョンに対応していません。');
     const {
       users,
+      accounts = [],
       follows,
       cheers,
       currentUserId = 'me',
@@ -906,6 +1003,23 @@ export function domain(db: Database) {
       typeof id === 'string' && userIds.has(id);
     if (userIds.size !== users.length || !knownUser(currentUserId))
       fail(400, 'ユーザーIDが正しくありません。');
+    if (
+      !Array.isArray(accounts) ||
+      !accounts.every(
+        (row: unknown): row is Account =>
+          object(row) &&
+          identifier(row.id) &&
+          knownUser(row.userId) &&
+          isProvider(row.providerId) &&
+          typeof row.accountId === 'string' &&
+          row.accountId.trim().length > 0 &&
+          date(row.createdAt),
+      ) ||
+      new Set(accounts.map((row) => row.id)).size !== accounts.length ||
+      new Set(accounts.map((row) => `${row.providerId}:${row.accountId}`))
+        .size !== accounts.length
+    )
+      fail(400, 'アカウントの形式が正しくありません。');
     if (
       !Array.isArray(follows) ||
       !follows.every(
@@ -1047,9 +1161,11 @@ export function domain(db: Database) {
     const replacement = {
       ...structuredClone({
         users,
+        accounts,
+        sessions: [],
         follows,
         cheers,
-        currentUserId,
+        currentUserId: 'me',
         dayOffset,
         settledDate,
         habits,
@@ -1071,7 +1187,10 @@ export function domain(db: Database) {
   return {
     state,
     users,
-    switchUser,
+    signIn,
+    signOut,
+    sessionUser,
+    me,
     discover,
     cheer,
     feed,
@@ -1084,6 +1203,7 @@ export function domain(db: Database) {
     setHabitArchived,
     moveHabit,
     capsules: () => {
+      requireUser();
       const ids = ownedHabitIds();
       return db.capsules
         .filter((item) => ids.has(item.habitId))
@@ -1105,6 +1225,7 @@ export function domain(db: Database) {
     openCapsule,
     advance,
     reset() {
+      requireUser();
       Object.assign(db, initialData());
       return state();
     },

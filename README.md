@@ -84,21 +84,40 @@ npm start
 
 ## プラットフォーム（みんなの挑戦）
 
-複数のユーザーがそれぞれの挑戦（習慣）を続け、応援し合う場所になりました。実認証はまだなく、マストヘッドの「表示ユーザー」で視点を切り替えるモックです（認証は #6 でモックログインに置き換え予定）。
+複数のユーザーがそれぞれの挑戦（習慣）を続け、応援し合う場所になりました。ログインはセッション Cookie によるモックログインです（詳しくは次の「認証」節）。
 
 - シードには5人のユーザー（自分・ミホ・ケンジ・あおい・そら）が入り、それぞれが習慣を持っています。習慣には所有者・公開範囲（公開／非公開）・カテゴリ（運動／学習／生活／仕事／創作／その他）が付きます。
 - 「みんなの挑戦」では、他の人の**公開中**の習慣をキーワード・頻度・カテゴリで検索できます。並びは現在の連続記録が長い順です。非公開の習慣とアーカイブ済みの習慣は出ません。
 - 「応援する」は1人1習慣につき1回だけ押せます（冪等）。応援数は相手の発見カードと、持ち主の習慣カードの両方に表示されます。自分の習慣と非公開の習慣には応援できません。封印された応援カプセルを他人へ送る仕組みとは別で、そちらの連動は今後の検討事項です。
 - 他のユーザーをフォローすると、「近況」フィードにその人の公開習慣の近況（開始・カプセル開封・受けた応援）が新しい順に流れます。フィードは既存の記録から導出していて、専用のイベント記録は持っていません。
-- 習慣の作成・チェックイン・カプセル操作などは表示中のユーザー本人のものだけに効きます。他人の習慣を操作しようとすると 403 になります。
-- ユーザー切替・フォロー・応援は DB に保存され、再起動後も残ります。
+- 習慣の作成・チェックイン・カプセル操作などはログイン中のユーザー本人のものだけに効きます。他人の習慣を操作しようとすると 403 になります。
+- `GET /api/auth/me` は現在のユーザー（未ログインなら `null`）を返し、`POST /api/auth/logout` はそのセッションを破棄します。未ログインでも状態・ユーザー一覧・公開習慣の検索は利用できます。
+
+## 認証（モックログイン）
+
+現在は **モックログイン** です。実プロバイダ（LINE／Google 本人確認）には接続していません。
+
+- 画面右上の「ログイン」からプロバイダ（LINE／Google）と表示名を選ぶと、その組み合わせのアカウントでログインします。初めての名前ではアカウントを作成し、同じ名前ではそのアカウントでログインします。シードユーザーと同名で入るとその人になれます（例：Google＋「自分」、LINE＋「ミホ」）。
+- ログイン状態はセッション Cookie（`streakseal_session`、HttpOnly、30日）で保持され、再起動後も残ります。ログアウトするとそのセッションは破棄されます。
+- 作成・チェックイン・応援・フォローなど個人の操作と個人データの読み取りはログイン必須で、未ログインだと API が 401 を返します。未ログインで見られるのは状態・ユーザー一覧・「みんなの挑戦」の公開習慣だけです。
+- アカウント情報は自前 DB に持ちます。`users` がユーザー本体、`accounts` がプロバイダとの紐付け（providerId と accountId）、`sessions` がセッションで、Better Auth の user / account / session の考え方に合わせてあります。バックアップには accounts を含み、sessions は含みません（インポート後は全員再ログインが必要です）。
+
+### 実プロバイダへの差し替え（Better Auth）
+
+実接続の基盤は **Better Auth** に決まっています（Yuta 決定、issue #6）。認証の境界は `lib/auth.ts` に寄せてあり、差し替えは次の手順です。
+
+1. `better-auth` を導入し、Drizzle アダプタで同じ PGlite DB に接続する auth インスタンスを作る。テーブルは既存の `users` / `sessions` / `accounts` を Better Auth の user / session / account に対応づけ、不足する列（email 等）はその時点で追加する。
+2. `app/api/auth/[...all]/route.ts` に Better Auth のハンドラをマウントする。
+3. `lib/auth.ts` のセッション解決と `signIn` / `signOut` の実装を Better Auth のものに置き換える（`withActor` で現在のユーザーをドメインへ渡す仕組みはそのまま使う）。モックログインは本番では無効化する。
+
+プロバイダ側の準備は **Yuta 本人の作業** です: LINE Login のチャネル作成と Google OAuth クライアントの登録を行い、発行されたクライアントID／シークレットを環境変数（`LINE_CLIENT_ID` / `LINE_CLIENT_SECRET` / `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`、あわせて `BETTER_AUTH_SECRET` / `BETTER_AUTH_URL`）で渡してください。**秘密情報をリポジトリにコミットしないでください。**
 
 ## 記録のエクスポート／インポート
 
 1. 画面下の「データ」で「記録をエクスポート（JSON）」を押すと、デモ時計の日付を使った `streakseal-YYYY-MM-DD.json` を保存できます。
 2. 復元するには「記録をインポート」で保存したJSONファイル（2MBまで）を選び、置き換えを確認します。追記ではなく、時計・チケット・応援リクエストを含む全記録が入れ替わります。
 
-エクスポートファイルには封印中の手紙の本文も含まれます。自分のバックアップ用として大切に扱ってください。
+エクスポートファイルには封印中の手紙の本文とアカウントの紐付けが含まれますが、セッションは含まれません。インポート後は全員が再ログインする必要があります。
 
 ファイル形式は `app: "streakseal"`、`version: 2` のJSONです（プラットフォーム化でユーザー・フォロー・応援と習慣の所有者・公開範囲・カテゴリが加わったため、version 1 のファイルは取り込めません）。チェックイン・お休み券・前倒しの記録は習慣ID別のソート済み周期キー配列で保存します。これは将来のDB移行にも使える交換形式です。
 
@@ -114,16 +133,21 @@ npm start
 
 ```sh
 api=http://localhost:3000/api
-post() { curl -fsS -H 'Content-Type: application/json' -d "$2" "$api/$1"; }
+jar=$(mktemp)
+post() { curl -fsS -b "$jar" -c "$jar" -H 'Content-Type: application/json' -d "$2" "$api/$1"; }
+post auth/login '{"provider":"google","name":"自分"}'
 id=$(post habits '{"name":"DB確認","frequency":"daily"}' | jq -er .id)
-curl -fsS "$api/habits" | jq -e --arg id "$id" 'any(.[]; .id == $id)'
+curl -fsS -b "$jar" "$api/habits" | jq -e --arg id "$id" 'any(.[]; .id == $id)'
 payload=$(jq -nc --arg id "$id" '{habitId:$id,title:"明日へ",body:"確認用本文",authorType:"self",openAfterDays:1}')
 letter=$(post capsules "$payload" | jq -er 'select(has("body") | not) | .id')
 post "habits/$id/checkin" '{}' | jq -e .checkedCurrentPeriod
 post demo/advance '{"days":1}'
 post "capsules/$letter/open" '{}' | jq -e '.status == "opened" and .body == "確認用本文"'
 post demo/reset '{}'
-curl -fsS "$api/habits" | jq -e --arg id "$id" 'all(.[]; .id != $id)'
+post auth/login '{"provider":"google","name":"自分"}'
+curl -fsS -b "$jar" "$api/habits" | jq -e --arg id "$id" 'all(.[]; .id != $id)'
+post auth/logout '{}'
+rm "$jar"
 ```
 
 ### スキーマとストアの境界
@@ -132,7 +156,7 @@ Node.js の Route Handlers だけが `lib/store.ts` の非同期関数を呼び�
 
 - `habits` は習慣・表示順・報酬付与済みの節目、`checkins` は習慣 ID と周期キーを複合主キーとし、通常・救済・前倒しを区別します。
 - `capsules` は本文・差出人・開封条件・開封日を保存します。封印中／開封可能などの表示状態と履歴は記録から算出し、未開封の本文はバックアップ以外に出しません。
-- `wallet` は残高、`wallet_log` は収支、`gacha_history` は抽選履歴、`support_requests` は応援依頼と回答先カプセル、`app_state` は時計のオフセットと精算日・表示中のユーザーを保持します。
+- `wallet` は残高、`wallet_log` は収支、`gacha_history` は抽選履歴、`support_requests` は応援依頼と回答先カプセル、`app_state` は時計のオフセットと精算日を保持します。ログインユーザーは `accounts` に紐付き、リクエストごとに Cookie と `sessions` から解決します。
 - `users` はユーザー、`follows` はフォロー関係（複合主キー）、`cheers` は習慣への応援（習慣IDと応援者IDの複合主キー）を保持します。`habits` には所有者・公開範囲・カテゴリの列があります（旧 DB には冪等な ALTER で追加され、既存の習慣は保持されます）。
 
-共有デモにはユーザー認証や本文の暗号化はありません。DB とバックアップは非公開で管理してください。
+認証はモックログインのみで、実プロバイダでの本人確認や本文の暗号化はありません。DB とバックアップは非公開で管理してください。

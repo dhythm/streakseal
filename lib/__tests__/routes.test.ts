@@ -11,14 +11,51 @@ import { POST as reset } from '../../app/api/demo/reset/route';
 import { POST as open } from '../../app/api/capsules/[id]/open/route';
 import store from '../store';
 import { closeDatabase } from '../database';
+import { SESSION_COOKIE } from '../auth';
+import { POST as login } from '../../app/api/auth/login/route';
+import { POST as logout } from '../../app/api/auth/logout/route';
+import { GET as me } from '../../app/api/auth/me/route';
 
 afterAll(closeDatabase);
 
+let cookie: string;
+const url = 'http://localhost/api';
+const get = () => new Request(url, { headers: { Cookie: cookie } });
+async function loginAsMe() {
+  const response = await login(
+    new Request(url, {
+      method: 'POST',
+      body: JSON.stringify({ provider: 'google', name: '自分' }),
+    }),
+  );
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    user: expect.objectContaining({ id: 'me' }),
+  });
+  const header = response.headers.get('set-cookie');
+  expect(header).toMatch(
+    /^streakseal_session=[\w-]+; HttpOnly; Path=\/; SameSite=Lax; Max-Age=2592000$/,
+  );
+  cookie = header!.split(';')[0];
+}
 beforeEach(async () => {
   await store.reset();
+  await loginAsMe();
 });
 const post = (body: string) =>
-  new Request('http://localhost/api', { method: 'POST', body });
+  new Request(url, { method: 'POST', body, headers: { Cookie: cookie } });
+
+it('ログアウトでCookieとサーバー側のセッションを失効させる', async () => {
+  expect(await (await me(get())).json()).toMatchObject({ user: { id: 'me' } });
+  const response = await logout(post(''));
+  expect(response.headers.get('set-cookie')).toBe(
+    `${SESSION_COOKIE}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0`,
+  );
+  expect(await response.json()).toEqual({ ok: true });
+  expect(await (await me(get())).json()).toEqual({ user: null });
+  expect((await capsules(get())).status).toBe(401);
+  expect((await backup(new Request(url))).status).toBe(401);
+});
 
 it('APIでは開封前の本文をバックアップだけに含め、リセット後に追加行が残らない', async () => {
   const habit = await (
@@ -41,19 +78,22 @@ it('APIでは開封前の本文をバックアップだけに含め、リセッ�
   ).json();
   expect(letter).toMatchObject({ status: 'sealed' });
   expect(letter).not.toHaveProperty('body');
-  expect(await (await capsules()).text()).not.toContain('秘密の本文');
-  expect((await (await backup()).json()).capsules).toContainEqual(
+  expect(await (await capsules(get())).text()).not.toContain('秘密の本文');
+  expect((await (await backup(get())).json()).capsules).toContainEqual(
     expect.objectContaining({ id: letter.id, body: '秘密の本文' }),
   );
   const params = (id: string) => ({ params: Promise.resolve({ id }) });
   expect((await checkin(post('{}'), params(habit.id))).status).toBe(200);
   expect((await advance(post('{"days":1}'))).status).toBe(200);
-  expect(await (await capsules()).text()).not.toContain('秘密の本文');
+  expect(await (await capsules(get())).text()).not.toContain('秘密の本文');
   expect(
     await (await open(post('{}'), params(letter.id))).json(),
   ).toMatchObject({ status: 'opened', body: '秘密の本文' });
   expect((await reset(post('{}'))).status).toBe(200);
-  expect(await (await capsules()).text()).not.toContain(letter.id);
+  await loginAsMe();
+  const remaining = await capsules(get());
+  expect(remaining.status).toBe(200);
+  expect(await remaining.text()).not.toContain(letter.id);
 });
 
 it.each(['[]', '{', ''])('JSON オブジェクト以外は 400: %j', async (body) => {

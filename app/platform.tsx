@@ -13,7 +13,7 @@ export type DiscoverFilters = {
   category: string;
 };
 
-function Challenge({ item, action }: { item: DiscoverItem; action: Action }) {
+function Challenge({ item, action }: { item: DiscoverItem; action?: Action }) {
   const [freq, unit, period] = frequency[item.frequency];
   const active = item.status === 'active';
   return (
@@ -35,30 +35,34 @@ function Challenge({ item, action }: { item: DiscoverItem; action: Action }) {
         {period}は{item.checkedCurrentPeriod ? 'チェック済み' : '未チェック'} ・
         応援 {item.cheerCount}
       </p>
-      <div className="challenge-actions platform-actions">
-        <button
-          className="ink"
-          disabled={item.cheeredByMe}
-          onClick={() =>
-            action(`habits/${item.habitId}/cheer`, {}, '応援しました')
-          }
-        >
-          {item.cheeredByMe ? '応援しました' : '応援する'}
-        </button>
-        <button
-          className="quiet"
-          aria-pressed={item.followedByMe}
-          onClick={() =>
-            action(
-              `users/${item.owner.id}/${item.followedByMe ? 'unfollow' : 'follow'}`,
-              {},
-              item.followedByMe ? 'フォローを解除しました' : 'フォローしました',
-            )
-          }
-        >
-          {item.followedByMe ? 'フォロー中' : 'フォローする'}
-        </button>
-      </div>
+      {action && (
+        <div className="challenge-actions platform-actions">
+          <button
+            className="ink"
+            disabled={item.cheeredByMe}
+            onClick={() =>
+              action(`habits/${item.habitId}/cheer`, {}, '応援しました')
+            }
+          >
+            {item.cheeredByMe ? '応援しました' : '応援する'}
+          </button>
+          <button
+            className="quiet"
+            aria-pressed={item.followedByMe}
+            onClick={() =>
+              action(
+                `users/${item.owner.id}/${item.followedByMe ? 'unfollow' : 'follow'}`,
+                {},
+                item.followedByMe
+                  ? 'フォローを解除しました'
+                  : 'フォローしました',
+              )
+            }
+          >
+            {item.followedByMe ? 'フォロー中' : 'フォローする'}
+          </button>
+        </div>
+      )}
     </article>
   );
 }
@@ -74,7 +78,7 @@ export function Discover({
   changeFilters: (filters: DiscoverFilters) => void;
   items: DiscoverItem[] | null;
   error: boolean;
-  action: Action;
+  action?: Action;
 }) {
   return (
     <section id="discover" className="section">

@@ -149,6 +149,8 @@ export default function seed(
     dayOffset: 0,
     settledDate: today,
     users: defaultUsers(),
+    accounts: [],
+    sessions: [],
     currentUserId: 'me',
     follows: [
       { followerId: 'me', followeeId: 'miho' },
