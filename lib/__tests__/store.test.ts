@@ -33,6 +33,20 @@ describe('周期と継続', () => {
     expect(periodKey(date, frequency)).toBe(expected),
   );
 
+  it.each<[Frequency, string, number]>([
+    ['daily', '2024-02-26', 0],
+    ['weekly', '2024-02-26', 6],
+    ['weekly', '2024-03-03', 0],
+    ['monthly', '2024-02-26', 3],
+    ['monthly', '2024-02-29', 0],
+    ['monthly', '2025-12-01', 30],
+  ])('%s: %s の周期末まであと %i 日', async (frequency, date, expected) => {
+    vi.setSystemTime(new Date(`${date}T12:00:00Z`));
+    await store.reset();
+    const habit = await store.createHabit({ name: '読書', frequency });
+    expect(habit.periodRemainingDays).toBe(expected);
+  });
+
   it('過去の欠けで途切れ、お休み券で連続記録を復元する', async () => {
     const { id } = await store.createHabit({
       name: '読書',

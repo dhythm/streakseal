@@ -73,6 +73,34 @@ export function TimelineLegend() {
   );
 }
 
+export function CheckinButton({
+  habit,
+  action,
+}: {
+  habit: HabitView;
+  action: Action;
+}) {
+  return (
+    <button
+      className={`checkin${habit.checkedCurrentPeriod ? ' is-done' : ''}`}
+      data-check={habit.id}
+      disabled={habit.checkedCurrentPeriod}
+      onClick={() =>
+        action(
+          `habits/${habit.id}/checkin`,
+          {},
+          'チェックインしました。ガチャが回せます',
+        )
+      }
+    >
+      <Icon name="check" />
+      {habit.checkedCurrentPeriod
+        ? '済み'
+        : frequency[habit.frequency][2] + 'やった'}
+    </button>
+  );
+}
+
 export function HabitCard({
   habit,
   wallet,
@@ -86,7 +114,7 @@ export function HabitCard({
   last: boolean;
   action: Action;
 }) {
-  const [freq, unit, current] = frequency[habit.frequency];
+  const [freq, unit] = frequency[habit.frequency];
   const active = habit.status === 'active';
   const next = habit.nextMilestone;
   const label = (key: string) => periodLabel(key, habit.frequency);
@@ -154,17 +182,7 @@ export function HabitCard({
           )}
         </div>
       </div>
-      <button
-        className={`checkin${habit.checkedCurrentPeriod ? ' is-done' : ''}`}
-        data-check={habit.id}
-        disabled={habit.checkedCurrentPeriod}
-        onClick={() =>
-          perform('checkin', {}, 'チェックインしました。ガチャが回せます')
-        }
-      >
-        <Icon name="check" />
-        {habit.checkedCurrentPeriod ? '済み' : current + 'やった'}
-      </button>
+      <CheckinButton habit={habit} action={action} />
       <div className="habit-foot">
         {(used || target || habit.nextPeriodPrechecked || offerAdvance) && (
           <div className="freeze-panel">

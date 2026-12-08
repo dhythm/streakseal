@@ -212,6 +212,7 @@ export type HabitView = Pick<
     currentStreak: number;
     maxStreak: number;
     checkedCurrentPeriod: boolean;
+    periodRemainingDays: number;
     nextMilestone: { target: number; remaining: number } | null;
     nextMissedPeriod: string | null;
     frozenPeriods: string[];

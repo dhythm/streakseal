@@ -358,6 +358,8 @@ export function domain(db: Database) {
     maxStreak = Math.max(maxStreak, currentStreak);
     const target = milestoneTargets.find((target) => target > maxStreak);
     const { id, name, frequency, createdDate } = habit;
+    const nextPeriod = next(periodKey(today, frequency), frequency);
+    const nextStart = frequency === 'monthly' ? `${nextPeriod}-01` : nextPeriod;
     return {
       id,
       name,
@@ -366,14 +368,14 @@ export function domain(db: Database) {
       archived: !!habit.archived,
       frozenPeriods: [...db.freezes[id]].sort(),
       nextMissedPeriod: brokePeriod,
-      nextPeriodPrechecked: db.prechecks[id].has(
-        next(periodKey(today, frequency), frequency),
-      ),
+      nextPeriodPrechecked: db.prechecks[id].has(nextPeriod),
       precheckedPeriods: [...db.prechecks[id]].sort(),
       ...(brokePeriod
         ? { status: 'broken' as const, brokePeriod }
         : { status: 'active' as const, brokePeriod: null }),
       checkedCurrentPeriod,
+      periodRemainingDays:
+        (Date.parse(nextStart) - Date.parse(today)) / DAY - 1,
       currentStreak,
       maxStreak,
       nextMilestone: target ? { target, remaining: target - maxStreak } : null,

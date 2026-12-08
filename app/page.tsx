@@ -1,7 +1,13 @@
 'use client';
 
 import { DialogButton, Heading, useApp } from './app-shell';
-import { FeaturedCapsule, HabitCard, TimelineLegend } from './cards';
+import {
+  CheckinButton,
+  FeaturedCapsule,
+  HabitCard,
+  TimelineLegend,
+} from './cards';
+import { frequency } from './labels';
 import { Wallet } from './wallet';
 
 export default function HomePage() {
@@ -18,6 +24,9 @@ export default function HomePage() {
   } = useApp();
   const { capsules = [], history = [], wallet } = dashboard ?? {};
   const archived = habits.filter((habit) => habit.archived);
+  const pending = active.filter(
+    (habit) => habit.status === 'active' && !habit.checkedCurrentPeriod,
+  );
   const byId = new Map(habits.map((habit) => [habit.id, habit]));
   const openable = capsules.filter((item) => item.status === 'openable');
   const sealed = capsules.filter((item) => item.status === 'sealed');
@@ -76,6 +85,40 @@ export default function HomePage() {
       </section>
       {me && (
         <>
+          {dashboard && (
+            <section className="section">
+              <Heading title="今日のチェックイン" />
+              {pending.length ? (
+                <ul className="today-checkins">
+                  {pending.map((habit) => {
+                    const [label, unit] = frequency[habit.frequency];
+                    return (
+                      <li key={habit.id}>
+                        <div>
+                          <strong>{habit.name}</strong>
+                          <p className="habit-sub">
+                            <span>{label}</span>
+                            <span>
+                              {habit.currentStreak}
+                              {unit}継続
+                            </span>
+                            <span>
+                              {habit.frequency === 'daily'
+                                ? '今日まで'
+                                : `あと${habit.periodRemainingDays}日`}
+                            </span>
+                          </p>
+                        </div>
+                        <CheckinButton habit={habit} action={action} />
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="empty">今日の分は全部チェックイン済みです。</p>
+              )}
+            </section>
+          )}
           <Wallet
             wallet={wallet}
             history={history}
