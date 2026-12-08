@@ -25,11 +25,15 @@ async function api(req, url) {
     if (url === '/api/wallet') return store.wallet();
     if (url === '/api/habits') return store.habits();
     if (url === '/api/capsules') return store.capsules();
+    if (url === '/api/support-requests') return store.supportRequests();
   }
   if (req.method === 'POST') {
     if (url === '/api/gacha/spin') return store.spin();
     if (url === '/api/habits') return store.createHabit(await input(req));
     if (url === '/api/capsules') return store.createCapsule(await input(req));
+    if (url === '/api/support-requests') return store.createSupportRequest(await input(req));
+    const respond = url.match(/^\/api\/support-requests\/([^/]+)\/respond$/);
+    if (respond) return store.respondSupportRequest(respond[1], await input(req));
     if (url === '/api/demo/reset') return store.reset();
     if (url === '/api/demo/advance') return store.advance((await input(req)).days);
     const check = url.match(/^\/api\/habits\/([^/]+)\/checkin$/);

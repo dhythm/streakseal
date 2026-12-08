@@ -14,6 +14,7 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&
 const dateLabel = date => `${Number(date.slice(5,7))}月${Number(date.slice(8,10) || 1)}日`;
 const frequency = { daily:['毎日','日','今日'], weekly:['毎週','週','今週'], monthly:['毎月','か月','今月'] };
 let habits = [];
+let requests = [];
 let wallet;
 const ticketNames = { freeze:'お休み券', advance:'前倒しクリア券', hint:'ヒント券', spin:'ガチャ スピン' };
 const prizeNames = { freeze:ticketNames.freeze, advance:ticketNames.advance, hint:ticketNames.hint, again:'もう一回' };
@@ -82,14 +83,32 @@ function capsuleCard(item) {
   return `<article class="panel capsule ${item.status}"><div class="cardtop"><span class="status ${tone}">${icon(item.status==='sealed'||item.status==='locked'?'lock':'mail')}${label}</span>${milestone ? '<span class="freq">節目</span>' : ''}<span class="habit-tag">${escapeHtml(habit.name)}</span></div><h3>${escapeHtml(item.title)}</h3><div class="sender">${icon('mail')} ${escapeHtml(item.authorName)}から</div><div class="capsulefoot">${schedule}<div>${details}</div></div></article>`;
 }
 const form = select('#capsuleForm');
-function periods() {
-  const freq = habits.find(habit=>habit.id===form.elements.habitId.value)?.frequency;
+const requestForm = select('#requestForm');
+const responseForm = select('#responseForm');
+function requestCard(request) {
+  const pending = request.status === 'pending';
+  return `<article class="panel capsule"><div class="cardtop"><span class="habit-tag">${escapeHtml(request.habitName)}</span><span class="status ${pending?'purple':'green'}">${pending?'依頼中':'応援が届いた'}</span></div><p class="letter">${escapeHtml(request.note)}</p><div class="capsulefoot">作成日：${periodLabel(request.createdDate, 'daily')}${pending ? `<span>${escapeHtml(request.mockUrl)}</span><button data-preview="${request.token}">相手の画面をプレビュー</button>` : ''}</div></article>`;
+}
+function preview(request) {
+  responseForm.reset();
+  responseForm.dataset.token = request.token;
+  select('#previewHabit').textContent = request.habitName;
+  select('#previewNote').textContent = request.note;
+  periods(responseForm, request.habitId);
+  responseForm.hidden = false;
+  select('#responseDone').hidden = true;
+  select('#previewDialog').showModal();
+}
+function periods(target, habitId) {
+  const freq = habits.find(habit=>habit.id===habitId)?.frequency;
   const days = freq==='daily'?[1,7,30,90,365]:freq==='weekly'?[7,30,90,365]:[30,90,365];
-  form.elements.openAfterDays.innerHTML = days.map(day=>`<option value="${day}">${({1:'翌日',7:freq==='weekly'?'翌週':'1週間後',30:freq==='monthly'?'翌月':'1か月後',90:'3か月後',365:'1年後'})[day]}（+${day}日）</option>`).join('');
+  target.elements.openAfterDays.innerHTML = days.map(day=>`<option value="${day}">${({1:'翌日',7:freq==='weekly'?'翌週':'1週間後',30:freq==='monthly'?'翌月':'1か月後',90:'3か月後',365:'1年後'})[day]}（+${day}日）</option>`).join('');
 }
 function sender() { const shown = form.elements.authorType.value==='supporter'; select('#sender').hidden=!shown; form.elements.authorName.required=shown; }
 async function refresh() {
-  const [state, rows, capsules, inventory] = await Promise.all([api('state'), api('habits'), api('capsules'), api('wallet')]);
+  const [state, rows, capsules, inventory, requestRows] = await Promise.all([api('state'), api('habits'), api('capsules'), api('wallet'), api('support-requests')]);
+  requests = requestRows;
+  select('#requestList').innerHTML = requests.map(requestCard).join('');
   wallet = inventory;
   select('#balances').innerHTML = Object.entries(ticketNames).map(([key,name]) => `<span class="freq">${name} ×${wallet[key === 'spin' ? 'spins' : key]}</span>`).join('');
   select('#ticketLog').innerHTML = wallet.log.slice(0,5).map(entry => `<li>${dateLabel(entry.date)} · ${ticketNames[entry.ticket]} ${entry.action === 'gain' ? '+1' : '−1'} · ${escapeHtml(entry.label)}</li>`).join('');
@@ -102,7 +121,9 @@ async function refresh() {
   const opened = capsules.filter(item => item.status === 'opened').sort((first, second) => second.openedDate.localeCompare(first.openedDate));
   select('#archiveList').innerHTML = opened.length ? opened.map(archiveCard).join('') : '<p>まだ開封したカプセルはありません</p>';
   select('#habitCount').textContent = rows.length; select('#capsuleCount').textContent = capsules.length;
-  form.elements.habitId.innerHTML = rows.map(row=>`<option value="${row.id}">${escapeHtml(row.name)}</option>`).join(''); periods(); sender();
+  const options = rows.map(row=>`<option value="${row.id}">${escapeHtml(row.name)}</option>`).join('');
+  form.elements.habitId.innerHTML = requestForm.elements.habitId.innerHTML = options;
+  periods(form, form.elements.habitId.value); sender();
 }
 let timer;
 function notify(message) { const node=select('#notice'); node.textContent=message; node.classList.add('show'); clearTimeout(timer); timer=setTimeout(()=>node.classList.remove('show'),3400); }
@@ -112,7 +133,7 @@ async function action(path, data, message, completed) {
   try { const result = await api(path,data); if(completed) await completed(result); await refresh(); notify(message); }
   catch(err) { notify(err.message); } finally { busy=false; }
 }
-form.elements.habitId.onchange=periods; form.elements.authorType.onchange=sender;
+form.elements.habitId.onchange=()=>periods(form, form.elements.habitId.value); form.elements.authorType.onchange=sender;
 async function showPrize({ prize }) {
   const result = select('#spinResult');
   if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -128,6 +149,7 @@ async function showPrize({ prize }) {
 document.addEventListener('click',event=>{
   const button=event.target.closest('button'); if(!button || busy) return;
   if(button.dataset.dialog) select('#'+button.dataset.dialog).showModal();
+  if(button.dataset.preview) preview(requests.find(request=>request.token===button.dataset.preview));
   if(button.hasAttribute('data-close')) button.closest('dialog').close();
   if(button.dataset.days) action('demo/advance',{days:Number(button.dataset.days)},'デモ時計を進めました');
   if(button.id==='reset' && confirm('追加したデータを削除し、初期状態に戻しますか？')) action('demo/reset',{},'初期状態に戻しました',()=>{select('#spinResult').textContent='';});
@@ -143,7 +165,11 @@ document.addEventListener('click',event=>{
 });
 document.addEventListener('submit',event=>{
   event.preventDefault(); const target=event.target; const data=Object.fromEntries(new FormData(target)); const capsule=target===form;
-  if(capsule) data.openAfterDays=Number(data.openAfterDays);
+  if(capsule || target===responseForm) data.openAfterDays=Number(data.openAfterDays);
+  if(target===responseForm) return action(`support-requests/${target.dataset.token}/respond`,data,'応援を封印しました',()=>{
+    target.reset(); target.hidden=true; select('#responseDone').hidden=false; select('#responseDone button').focus();
+  });
+  if(target===requestForm) return action('support-requests',data,'応援リクエストを作成しました',()=>{target.reset(); target.closest('dialog').close();});
   action(capsule?'capsules':'habits',data,capsule?'メッセージを封印しました':'習慣を追加しました',()=>{target.reset(); target.closest('dialog').close();});
 });
 function navState(){ document.querySelectorAll('nav a').forEach(link=>link.classList.toggle('selected',link.hash===(location.hash==='#capsules'?'#capsules':'#top'))); }

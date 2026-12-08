@@ -12,3 +12,4 @@
 .timeline-cell.done,.timeline-cell.current-done{background:#b4ddc7}.timeline-cell.freeze{background:#b9dded}.timeline-cell.advance{background:#d1c9ee}.timeline-cell.missed{background:#e9cecb}.timeline-cell.current,.timeline-cell.current-done{border-color:var(--primary)}
 .timeline-legend{column-gap:9px;font-size:11px}.timeline-legend span{display:inline-flex;align-items:center;gap:3px}.timeline-legend i{width:10px;height:10px}
 .wallet{margin-top:15px;padding:16px 22px}.wallet-row,.balances{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.wallet h2{font-size:17px}.balances{flex:1 1 auto}.wallet .freq{white-space:nowrap}#ticketLog{border-top:1px solid var(--border);padding:8px 0 0;margin:10px 0 0;list-style:none;font-size:12px;color:var(--text-secondary);overflow-wrap:anywhere}#spinResult:not(:empty){margin-top:8px;color:var(--primary);font-weight:650}#spin:disabled{opacity:.5;cursor:not-allowed}
+#requestList, #previewDialog {overflow-wrap:anywhere}
