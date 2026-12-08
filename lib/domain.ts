@@ -154,6 +154,7 @@ export function domain(db: Database, backupKey: Buffer) {
     if (today > db.settledDate) {
       const due = [];
       for (const habit of db.habits) {
+        if (habit.graduatedAt) continue;
         const key = next(
           periodKey(db.settledDate, habit.frequency, habit.weekdays),
           habit.frequency,
@@ -225,6 +226,11 @@ export function domain(db: Database, backupKey: Buffer) {
     const habit = byId(db.habits, id);
     if (habit.ownerId !== db.currentUserId)
       fail(403, '自分の挑戦にだけ操作できます。');
+    return habit;
+  }
+  function unfinishedHabit(id: string) {
+    const habit = ownHabit(id);
+    if (habit.graduatedAt) fail(400, '卒業した習慣には操作できません。');
     return habit;
   }
   function notify(
@@ -398,7 +404,7 @@ export function domain(db: Database, backupKey: Buffer) {
     });
   }
   function habitView(habit: Habit): HabitView {
-    const today = state().today;
+    const today = habit.graduatedAt ?? state().today;
     const records = history(habit, habit.createdDate, today, true);
     const timeline = habitTimeline(
       habit,
@@ -425,6 +431,7 @@ export function domain(db: Database, backupKey: Buffer) {
     const brokePeriod = past.find((row) => !row.checked)?.periodKey || null;
     const usedCount = db.repairs[id].size;
     const eligible =
+      !habit.graduatedAt &&
       brokePeriod !== null &&
       usedCount < revivalLimit &&
       next(brokePeriod, frequency, weekdays) ===
@@ -452,6 +459,8 @@ export function domain(db: Database, backupKey: Buffer) {
       isDueToday,
       createdDate,
       archived: !!habit.archived,
+      graduated: !!habit.graduatedAt,
+      ...(habit.graduatedAt && { graduatedAt: habit.graduatedAt }),
       frozenPeriods: [...db.freezes[id]].sort(),
       nextMissedPeriod: brokePeriod,
       revival: {
@@ -511,9 +520,9 @@ export function domain(db: Database, backupKey: Buffer) {
       const milestone = meta.kind === 'milestone';
       const records = history(
         habit,
-        meta.createdDate,
+        meta.kind === 'graduation' ? habit.createdDate : meta.createdDate,
         milestone ? meta.openedDate : meta.openDate,
-        milestone,
+        milestone || meta.kind === 'graduation',
       );
       return {
         ...meta,
@@ -525,7 +534,7 @@ export function domain(db: Database, backupKey: Buffer) {
       };
     }
     if (meta.kind === 'milestone') {
-      const { maxStreak } = habitViewAt(habit, today);
+      const { maxStreak } = habitViewAt(habit, habit.graduatedAt ?? today);
       if (maxStreak >= meta.milestoneTarget)
         return { ...meta, status: 'openable' as const };
       return {
@@ -564,7 +573,10 @@ export function domain(db: Database, backupKey: Buffer) {
       ...meta,
       status: 'locked' as const,
       missedCount: missed.length,
-      rescuable: !meta.repairLockedPeriod && missed.length <= db.wallet.freeze,
+      rescuable:
+        !habit.graduatedAt &&
+        !meta.repairLockedPeriod &&
+        missed.length <= db.wallet.freeze,
       firstMissedDate:
         missed[0].periodKey + (habit.frequency === 'monthly' ? '-01' : ''),
     };
@@ -610,8 +622,36 @@ export function domain(db: Database, backupKey: Buffer) {
   }
   function setHabitArchived(id: string, archived: boolean) {
     requireUser();
-    const habit = ownHabit(id);
+    const habit = unfinishedHabit(id);
     habit.archived = archived;
+    return habitView(habit);
+  }
+  function graduate(id: string, { message }: { message?: unknown } = {}) {
+    const user = requireUser();
+    const habit = unfinishedHabit(id);
+    if (habit.archived) fail(400, 'アーカイブ済みの習慣は卒業できません。');
+    if (message !== undefined && typeof message !== 'string')
+      fail(400, '最後のメッセージは文字列で指定してください。');
+    const { today } = state();
+    const records = history(habit, habit.createdDate, today, true);
+    const checkedPeriods = records.filter((row) => row.checked).length;
+    const { maxStreak } = habitViewAt(habit, today, records);
+    habit.graduatedAt = today;
+    db.capsules.push({
+      id: randomUUID(),
+      habitId: id,
+      kind: 'graduation',
+      title: `卒業カプセル：${habit.name}`,
+      body:
+        message?.trim() ||
+        `『${habit.name}』を${checkedPeriods}周期続けて卒業しました。`,
+      authorType: 'self',
+      authorName: user.name,
+      createdDate: today,
+      openDate: today,
+      openedDate: today,
+      graduationRecord: { checkedPeriods, maxStreak },
+    });
     return habitView(habit);
   }
   function moveHabit(id: string, direction: unknown) {
@@ -627,7 +667,11 @@ export function domain(db: Database, backupKey: Buffer) {
       neighbor >= 0 && neighbor < rows.length;
       neighbor += step
     ) {
-      if (rows[neighbor].ownerId !== habit.ownerId) continue;
+      if (
+        rows[neighbor].ownerId !== habit.ownerId ||
+        rows[neighbor].graduatedAt
+      )
+        continue;
       [rows[index], rows[neighbor]] = [rows[neighbor], habit];
       break;
     }
@@ -692,7 +736,7 @@ export function domain(db: Database, backupKey: Buffer) {
   }
   function checkin(id: string) {
     requireUser();
-    const habit = ownHabit(id);
+    const habit = unfinishedHabit(id);
     const key = periodKey(state().today, habit.frequency, habit.weekdays);
     if (!isDue(key, habit.frequency, habit.weekdays))
       fail(400, '指定した曜日にだけチェックインできます。');
@@ -708,7 +752,7 @@ export function domain(db: Database, backupKey: Buffer) {
   }
   function revive(id: string) {
     requireUser();
-    const habit = ownHabit(id);
+    const habit = unfinishedHabit(id);
     const today = state().today;
     const view = habitViewAt(habit, today);
     if (view.status !== 'broken') fail(400, '途切れた習慣だけ修復できます。');
@@ -741,7 +785,7 @@ export function domain(db: Database, backupKey: Buffer) {
   }
   function applyFreeze(id: string, periodKey?: unknown) {
     requireUser();
-    const habit = ownHabit(id);
+    const habit = unfinishedHabit(id);
     const today = state().today;
     if (!db.wallet.freeze) fail(400, 'お休み券がありません');
     const target = history(habit, habit.createdDate, today).find(
@@ -762,7 +806,7 @@ export function domain(db: Database, backupKey: Buffer) {
   }
   function advanceCheckin(id: string) {
     requireUser();
-    const habit = ownHabit(id);
+    const habit = unfinishedHabit(id);
     if (!db.wallet.advance) fail(400, '前倒しクリア券がありません。');
     if (habitView(habit).status === 'broken')
       fail(400, '継続中の習慣にだけ使えます');
@@ -993,19 +1037,20 @@ export function domain(db: Database, backupKey: Buffer) {
       );
     totals.openedCapsules = openedCapsules.length;
     const perHabit = mine.map((habit) => {
+      const asOf = habit.graduatedAt ?? endDate;
       const { id, name, frequency, currentStreak, maxStreak, status } =
-        habitViewAt(habit, endDate);
+        habitViewAt(habit, asOf);
       const records = history(
         habit,
         startDate < habit.createdDate ? habit.createdDate : startDate,
-        endDate,
+        asOf,
         true,
       );
       const checkedPeriods = records.filter((row) => row.checked).length;
       totals.checkedPeriods += checkedPeriods;
       totals.freezeUsed += records.filter((row) => row.viaFreeze).length;
-      totals.activeHabits += Number(status === 'active');
-      totals.currentStreak += currentStreak;
+      totals.activeHabits += Number(!habit.graduatedAt && status === 'active');
+      if (!habit.graduatedAt) totals.currentStreak += currentStreak;
       return {
         habitId: id,
         name,
@@ -1014,7 +1059,7 @@ export function domain(db: Database, backupKey: Buffer) {
         openedCount: openedCounts.get(id) || 0,
         currentStreak,
         maxStreak,
-        status,
+        status: habit.graduatedAt ? ('graduated' as const) : status,
       };
     });
     return { range, startDate, endDate, totals, openedCapsules, perHabit };
@@ -1142,9 +1187,24 @@ export function domain(db: Database, backupKey: Buffer) {
     const habits = db.habits
       .filter((habit) => habit.ownerId === id && published(habit))
       .map((habit) => {
-        const records = history(habit, habit.createdDate, today, true);
+        const asOf = habit.graduatedAt ?? today;
+        const records = history(habit, habit.createdDate, asOf, true);
         totalCheckedPeriods += records.filter((row) => row.checked).length;
-        return discoverItem(habit, user, today, records);
+        const item = discoverItem(habit, user, asOf, records);
+        if (habit.graduatedAt) {
+          const certificate = db.capsules.find(
+            (capsule) =>
+              capsule.habitId === habit.id && capsule.kind === 'graduation',
+          );
+          if (certificate?.graduationRecord)
+            item.graduation = {
+              ...certificate.graduationRecord,
+              title: certificate.title,
+              body: certificate.body,
+              date: habit.graduatedAt,
+            };
+        }
+        return item;
       });
     const ids = new Set(habits.map((item) => item.habitId));
     const opened = db.capsules.filter(
@@ -1183,6 +1243,7 @@ export function domain(db: Database, backupKey: Buffer) {
       .filter(
         (habit) =>
           published(habit) &&
+          !habit.graduatedAt &&
           habit.ownerId !== db.currentUserId &&
           (frequency === undefined || frequency === habit.frequency) &&
           (category === undefined || category === habit.category),
@@ -1324,7 +1385,19 @@ export function domain(db: Database, backupKey: Buffer) {
       dayOffset: db.dayOffset,
       settledDate: db.settledDate,
       habits: db.habits,
-      ...backupCapsules(db.capsules, backupKey),
+      ...backupCapsules(
+        db.capsules,
+        backupKey,
+        new Set(
+          db.habits
+            .filter(
+              (habit) =>
+                habit.visibility === 'private' &&
+                habit.ownerId !== db.currentUserId,
+            )
+            .map((habit) => habit.id),
+        ),
+      ),
       wallet: db.wallet,
       ticketLog: db.ticketLog,
       gachaLog: db.gachaLog,
@@ -1435,6 +1508,11 @@ export function domain(db: Database, backupKey: Buffer) {
             typeof habit.archived === 'boolean') &&
           isFrequency(habit.frequency) &&
           date(habit.createdDate) &&
+          (habit.graduatedAt === undefined ||
+            (!habit.archived &&
+              date(habit.graduatedAt) &&
+              habit.graduatedAt >= habit.createdDate &&
+              habit.graduatedAt <= today)) &&
           habit.createdDate <= today &&
           habit.createdDate <= settledDate &&
           Array.isArray(habit.freezeGrantStreaks),
@@ -1499,6 +1577,7 @@ export function domain(db: Database, backupKey: Buffer) {
           typeof item.body === 'string' &&
           typeof item.title === 'string' &&
           typeof item.authorName === 'string' &&
+          (item.kind === 'graduation' || item.graduationRecord === undefined) &&
           (item.hintRevealed === undefined ||
             typeof item.hintRevealed === 'boolean') &&
           (item.onTrack === undefined || typeof item.onTrack === 'boolean') &&
@@ -1508,12 +1587,31 @@ export function domain(db: Database, backupKey: Buffer) {
           (item.openedDate === null || date(item.openedDate)) &&
           (item.kind === 'milestone'
             ? count(item.milestoneTarget)
-            : ['letter', 'anniversary'].some((value) => value === item.kind) &&
-              date(item.openDate)),
+            : item.kind === 'graduation'
+              ? item.createdDate === item.openDate &&
+                item.createdDate === item.openedDate &&
+                !item.recipientId &&
+                !item.replyToId &&
+                object(item.graduationRecord) &&
+                count(item.graduationRecord.checkedPeriods) &&
+                count(item.graduationRecord.maxStreak) &&
+                habits.find((habit) => habit.id === item.habitId)
+                  ?.graduatedAt === item.createdDate
+              : ['letter', 'anniversary'].some(
+                  (value) => value === item.kind,
+                ) && date(item.openDate)),
       ) ||
       new Set(capsules.map((item) => item.id)).size !== capsules.length
     )
       fail(400, 'カプセルの形式が正しくありません。');
+    const graduations = capsules.filter((item) => item.kind === 'graduation');
+    if (
+      graduations.length !==
+        habits.filter((habit) => habit.graduatedAt).length ||
+      new Set(graduations.map((item) => item.habitId)).size !==
+        graduations.length
+    )
+      fail(400, '卒業した習慣には卒業カプセルが1つ必要です。');
     const capsuleById = new Map(capsules.map((item) => [item.id, item]));
     const checked = new Set<string>();
     for (const capsule of capsules) {
@@ -1656,6 +1754,7 @@ export function domain(db: Database, backupKey: Buffer) {
     importData,
     habits,
     setHabitArchived,
+    graduate,
     moveHabit,
     capsules: () => {
       requireUser();

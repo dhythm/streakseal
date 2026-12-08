@@ -5,6 +5,7 @@ import {
   CheckinButton,
   FeaturedCapsule,
   HabitCard,
+  MemoryCard,
   TimelineLegend,
 } from './cards';
 import { frequency, frequencyLabel } from './labels';
@@ -24,6 +25,10 @@ export default function HomePage() {
   } = useApp();
   const { capsules = [], history = [], wallet } = dashboard ?? {};
   const archived = habits.filter((habit) => habit.archived);
+  const sortable = habits.filter((habit) => !habit.graduated);
+  const graduations = capsules
+    .filter((item) => item.status === 'opened')
+    .filter((item) => item.kind === 'graduation');
   const pending = active.filter(
     (habit) =>
       habit.status === 'active' &&
@@ -146,8 +151,8 @@ export default function HomePage() {
                   key={habit.id}
                   habit={habit}
                   wallet={wallet!}
-                  first={habit === habits[0]}
-                  last={habit === habits.at(-1)}
+                  first={habit === sortable[0]}
+                  last={habit === sortable.at(-1)}
                   action={action}
                 />
               ))}
@@ -184,6 +189,20 @@ export default function HomePage() {
                 ))}
               </ul>
             </section>
+            {graduations.length > 0 && (
+              <section>
+                <h3>卒業した習慣（{graduations.length}件）</h3>
+                <div className="memories">
+                  {graduations.map((item) => (
+                    <MemoryCard
+                      key={item.id}
+                      item={item}
+                      habit={byId.get(item.habitId)}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
           </section>
         </>
       )}

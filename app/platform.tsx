@@ -6,7 +6,13 @@ import {
   type FeedData,
   type FeedItem,
 } from '../lib/types';
-import { dateLabel, frequency, frequencyLabel } from './labels';
+import {
+  dateLabel,
+  frequency,
+  frequencyLabel,
+  graduationStats,
+  periodLabel,
+} from './labels';
 import type { Action } from './ui-types';
 
 export type DiscoverFilters = {
@@ -57,6 +63,18 @@ export function Challenge({
   const [comment, setComment] = useState('');
   const [, unit, period] = frequency[item.frequency];
   const active = item.status === 'active';
+  if (item.graduation)
+    return (
+      <article className="challenge-card">
+        <span className="platform-badge">卒業</span>
+        <h3>{item.graduation.title}</h3>
+        <p className="detail">
+          {periodLabel(item.graduation.date, 'daily')} 卒業
+        </p>
+        <p className="letter">{item.graduation.body}</p>
+        <p className="memory-streak">{graduationStats(item.graduation)}</p>
+      </article>
+    );
   return (
     <article className="challenge-card">
       <p className="detail">

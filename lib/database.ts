@@ -33,6 +33,7 @@ async function load(tx: Transaction): Promise<Database> {
       frequency,
       weekdays,
       archived,
+      graduatedAt,
       freezeGrantStreaks,
       ownerId,
       visibility,
@@ -47,6 +48,7 @@ async function load(tx: Transaction): Promise<Database> {
       frequency,
       ...(weekdays !== null && { weekdays }),
       ...(archived !== null && { archived }),
+      ...(graduatedAt !== null && { graduatedAt }),
       freezeGrantStreaks,
     }),
   );
@@ -91,6 +93,9 @@ async function load(tx: Transaction): Promise<Database> {
       createdDate,
       openedDate,
       ...(authorType !== null && { authorType }),
+      ...(row.graduationRecord !== null && {
+        graduationRecord: row.graduationRecord,
+      }),
       ...(row.replyToId !== null && { replyToId: row.replyToId }),
       ...(row.recipientId !== null && { recipientId: row.recipientId }),
       ...(hintRevealed !== null && { hintRevealed }),

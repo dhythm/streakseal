@@ -1,4 +1,9 @@
-import type { Frequency, Habit } from '../lib/types';
+import type { Frequency, GraduationRecord, Habit } from '../lib/types';
+export const graduationStats = ({
+  checkedPeriods,
+  maxStreak,
+}: GraduationRecord) =>
+  `続けた周期数：${checkedPeriods}周期 ・ 最長ストリーク：${maxStreak}周期`;
 export const dateLabel = (date: string) =>
   `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10) || 1)}日`;
 export const frequency = {
@@ -40,6 +45,7 @@ export const timelineStates = {
   'current-done': '今周期・チェック済み',
 };
 export const capsuleLabels = {
+  graduation: '卒業',
   milestone: '節目',
   anniversary: '記念日',
   letter: '手紙',

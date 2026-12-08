@@ -372,7 +372,7 @@ function useAppState() {
   const onOpened = (id: string) => setThawing(id);
   const selectRange = (key: Range) => !busy.current && refreshReview(key);
   const habits = dashboard?.habits ?? [];
-  const active = habits.filter((habit) => !habit.archived);
+  const active = habits.filter((habit) => !habit.archived && !habit.graduated);
   return {
     me,
     notifications: me && inbox?.userId === me.id ? inbox.data : undefined,

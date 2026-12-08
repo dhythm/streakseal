@@ -48,7 +48,11 @@ function ReviewContent({
                     期間内 {habit.checkedPeriods}周期、現在の連続{' '}
                     {habit.currentStreak}
                     {frequency[habit.frequency][1]}、
-                    {habit.status === 'active' ? '継続中' : '継続終了'}
+                    {habit.status === 'graduated'
+                      ? '卒業'
+                      : habit.status === 'active'
+                        ? '継続中'
+                        : '継続終了'}
                   </span>
                 </li>
               ))}

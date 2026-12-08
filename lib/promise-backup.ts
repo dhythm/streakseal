@@ -1,19 +1,26 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import type { Capsule } from './types';
 
-export function backupCapsules(capsules: Capsule[], key: Buffer) {
-  const promises = capsules.flatMap((capsule, index) =>
-    capsule.recipientId ? [{ index, capsule }] : [],
+export function backupCapsules(
+  capsules: Capsule[],
+  key: Buffer,
+  privateHabitIds: Set<string>,
+) {
+  const protect = (capsule: Capsule) =>
+    capsule.recipientId ||
+    (capsule.kind === 'graduation' && privateHabitIds.has(capsule.habitId));
+  const protectedCapsules = capsules.flatMap((capsule, index) =>
+    protect(capsule) ? [{ index, capsule }] : [],
   );
-  if (!promises.length) return { capsules };
+  if (!protectedCapsules.length) return { capsules };
   const nonce = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', key, nonce);
   const ciphertext = Buffer.concat([
-    cipher.update(JSON.stringify(promises), 'utf8'),
+    cipher.update(JSON.stringify(protectedCapsules), 'utf8'),
     cipher.final(),
   ]);
   return {
-    capsules: capsules.filter((capsule) => !capsule.recipientId),
+    capsules: capsules.filter((capsule) => !protect(capsule)),
     sealedPromises: Buffer.concat([
       nonce,
       cipher.getAuthTag(),

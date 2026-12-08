@@ -71,6 +71,7 @@ export const habits = pgTable('habits', {
   weekdays: jsonb().$type<number[]>(),
   createdDate: text().notNull(),
   archived: boolean(),
+  graduatedAt: text(),
   freezeGrantStreaks: jsonb().$type<unknown[]>().notNull(),
 });
 const habitId = () =>
@@ -119,6 +120,7 @@ export const capsules = pgTable('capsules', {
   targetDate: text(),
   onTrack: boolean(),
   repairLockedPeriod: text(),
+  graduationRecord: jsonb().$type<NonNullable<Capsule['graduationRecord']>>(),
 });
 const balance = () => bigint({ mode: 'number' }).notNull();
 export const wallet = pgTable('wallet', {
@@ -161,6 +163,7 @@ export const ddl = [
   sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS visibility text`,
   sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS category text`,
   sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS weekdays jsonb`,
+  sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS "graduatedAt" text`,
   sql`CREATE TABLE IF NOT EXISTS users (id text PRIMARY KEY, position integer NOT NULL, name text NOT NULL, bio text NOT NULL)`,
   sql`CREATE TABLE IF NOT EXISTS accounts (id text PRIMARY KEY, position integer NOT NULL, "userId" text NOT NULL REFERENCES users DEFERRABLE INITIALLY DEFERRED, "providerId" text NOT NULL, "accountId" text NOT NULL, "createdAt" text NOT NULL)`,
   sql`CREATE TABLE IF NOT EXISTS sessions (token text PRIMARY KEY, position integer NOT NULL, "userId" text NOT NULL, "expiresAt" text NOT NULL, "createdAt" text NOT NULL)`,
@@ -171,6 +174,7 @@ export const ddl = [
   sql`CREATE TABLE IF NOT EXISTS capsules (id text PRIMARY KEY, "habitId" text NOT NULL REFERENCES habits DEFERRABLE INITIALLY DEFERRED, position integer NOT NULL, kind text NOT NULL, title text NOT NULL, body text NOT NULL, "createdDate" text NOT NULL, "openDate" text, "openedDate" text, "milestoneTarget" bigint, "authorType" text, "authorName" text NOT NULL, "hintRevealed" boolean, "targetDate" text, "onTrack" boolean)`,
   sql`ALTER TABLE checkins ADD COLUMN IF NOT EXISTS "viaRepair" boolean NOT NULL DEFAULT false`,
   sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS "repairLockedPeriod" text`,
+  sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS "graduationRecord" jsonb`,
   sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS recipient_id text REFERENCES users DEFERRABLE INITIALLY DEFERRED`,
   sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS reply_to_id text REFERENCES capsules DEFERRABLE INITIALLY DEFERRED`,
   sql`CREATE TABLE IF NOT EXISTS wallet (id integer PRIMARY KEY CHECK (id = 1), spins bigint NOT NULL, "freeze" bigint NOT NULL, advance bigint NOT NULL, hint bigint NOT NULL)`,

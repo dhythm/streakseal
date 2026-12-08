@@ -27,6 +27,7 @@ const store = {
   exportData: command((store) => store.exportData),
   importData: command((store) => store.importData),
   habits: command((store) => store.habits),
+  graduate: command((store) => store.graduate),
   setHabitArchived: command((store) => store.setHabitArchived),
   moveHabit: command((store) => store.moveHabit),
   capsules: command((store) => store.capsules),

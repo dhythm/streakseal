@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import type { CapsuleView, HabitView, DashboardData } from '../lib/types';
 import type { Action } from './ui-types';
 import { Frost, Icon } from './art';
@@ -8,6 +9,7 @@ import {
   frequencyLabel,
   timelineStates,
   capsuleLabels,
+  graduationStats,
 } from './labels';
 
 const habitIcons: Record<string, 'run' | 'book' | 'sun'> = {
@@ -118,6 +120,7 @@ export function HabitCard({
   action: Action;
 }) {
   const [, unit] = frequency[habit.frequency];
+  const graduationDialog = useRef<HTMLDialogElement>(null);
   const active = habit.status === 'active';
   const next = habit.nextMilestone;
   const label = (key: string) => periodLabel(key, habit.frequency);
@@ -296,8 +299,58 @@ export function HabitCard({
           >
             アーカイブする
           </button>
+          <button
+            className="quiet"
+            onClick={() => graduationDialog.current?.showModal()}
+          >
+            卒業する
+          </button>
         </div>
       </div>
+      <dialog ref={graduationDialog} aria-labelledby={`graduate-${habit.id}`}>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const message = new FormData(event.currentTarget).get('message');
+            void action(
+              `habits/${habit.id}/graduate`,
+              { message },
+              '習慣を卒業しました',
+              () => graduationDialog.current?.close(),
+            );
+          }}
+        >
+          <div className="formhead">
+            <h2 id={`graduate-${habit.id}`}>
+              「{habit.name}」を卒業しますか？
+            </h2>
+          </div>
+          <p>
+            卒業するとチェックインは終了し、元に戻せません。休止したい場合はアーカイブを選んでください。
+          </p>
+          <label>
+            最後のメッセージ（任意）
+            <textarea name="message" rows={3} />
+          </label>
+          <p className="warning">
+            {habit.visibility === 'public'
+              ? '卒業カプセルのメッセージと記録はプロフィールに公開されます。'
+              : '卒業カプセルは自分だけが読めます。'}
+          </p>
+          <div className="platform-actions">
+            <button
+              type="button"
+              className="quiet"
+              onClick={() => graduationDialog.current?.close()}
+            >
+              キャンセル
+            </button>
+            <button className="ink" type="submit">
+              卒業する
+            </button>
+          </div>
+        </form>
+      </dialog>
     </article>
   );
 }
@@ -393,7 +446,11 @@ export function MemoryCard({
       </p>
       <h3>{item.title}</h3>
       <p className="letter">{item.body}</p>
-      <p className="memory-streak">{item.openedStreak}周期続けて開封</p>
+      <p className="memory-streak">
+        {item.graduationRecord
+          ? graduationStats(item.graduationRecord)
+          : `${item.openedStreak}周期続けて開封`}
+      </p>
       {children}
     </article>
   );
@@ -532,6 +589,11 @@ export function CapsuleCard({
     body = (
       <>
         <p className="letter">{item.body}</p>
+        {item.graduationRecord && (
+          <p className="memory-streak">
+            {graduationStats(item.graduationRecord)}
+          </p>
+        )}
         <details className="history">
           <summary>チェックイン履歴（{item.history.length}周期）</summary>
           <ul>
@@ -570,7 +632,7 @@ export function CapsuleCard({
           />
           {statusLabels[item.status]}
         </span>
-        {(milestone || anniversary) && (
+        {(milestone || anniversary || item.kind === 'graduation') && (
           <span className="kind">{capsuleLabels[item.kind]}</span>
         )}
         <span className="habit-name">{habit?.name}</span>
@@ -585,7 +647,7 @@ export function CapsuleCard({
       </p>
       <div className="capsule-body">{body}</div>
       {children}
-      {!milestone && (
+      {!milestone && item.kind !== 'graduation' && (
         <p className="capsule-date">
           <Icon name="calendar" />
           {anniversary

@@ -64,6 +64,7 @@ export interface UserSummary extends User {
   followedByMe: boolean;
 }
 export interface DiscoverItem {
+  graduation?: GraduationRecord & { title: string; body: string; date: string };
   habitId: string;
   name: string;
   frequency: Frequency;
@@ -117,9 +118,15 @@ export interface Habit {
   weekdays?: number[];
   createdDate: string;
   archived?: boolean;
+  graduatedAt?: string;
   freezeGrantStreaks: unknown[];
 }
+export interface GraduationRecord {
+  checkedPeriods: number;
+  maxStreak: number;
+}
 interface CapsuleMeta {
+  graduationRecord?: GraduationRecord;
   replyToId?: string;
   recipientId?: string;
   id: string;
@@ -136,7 +143,7 @@ export type Capsule = CapsuleMeta &
   (
     | { kind: 'milestone'; milestoneTarget: number; openDate: null }
     | {
-        kind: 'letter' | 'anniversary';
+        kind: 'letter' | 'anniversary' | 'graduation';
         openDate: string;
         targetDate?: string;
         onTrack?: boolean;
@@ -217,6 +224,7 @@ export type HabitView = Pick<
   | 'frequency'
   | 'weekdays'
   | 'createdDate'
+  | 'graduatedAt'
   | 'visibility'
   | 'category'
 > &
@@ -224,6 +232,7 @@ export type HabitView = Pick<
     cheerCount: number;
     latestCheerComment?: LatestCheerComment;
     archived: boolean;
+    graduated: boolean;
     currentStreak: number;
     maxStreak: number;
     checkedCurrentPeriod: boolean;
@@ -324,7 +333,7 @@ export interface Report {
     openedCount: number;
     currentStreak: number;
     maxStreak: number;
-    status: HabitStatus['status'];
+    status: HabitStatus['status'] | 'graduated';
   }[];
 }
 export interface DashboardData {
