@@ -4,6 +4,7 @@ import {
   Zen_Maru_Gothic,
   Zen_Old_Mincho,
 } from 'next/font/google';
+import AppShell from './app-shell';
 import './globals.css';
 
 // 和文フォントは unicode-range で分割配信されるため preload しない
@@ -42,7 +43,9 @@ export default function RootLayout({
       lang="ja"
       className={`${round.variable} ${mincho.variable} ${gothic.variable}`}
     >
-      <body>{children}</body>
+      <body>
+        <AppShell>{children}</AppShell>
+      </body>
     </html>
   );
 }

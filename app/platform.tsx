@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import {
   categories,
   type DiscoverItem,
@@ -184,7 +185,8 @@ export function Feed({ data }: { data: FeedData | null }) {
           </>
         ) : (
           <p className="empty">
-            まだ誰もフォローしていません。<a href="#discover">みんなの挑戦</a>
+            まだ誰もフォローしていません。
+            <Link href="/discover">みんなの挑戦</Link>
             からフォローしてみましょう。
           </p>
         ))}
