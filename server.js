@@ -19,8 +19,9 @@ async function input(req, allowEmpty = false, limit = 65536) {
   } catch {}
   error(400, 'JSONオブジェクトを指定してください。');
 }
-async function api(req, url) {
+async function api(req, url, searchParams) {
   if (req.method === 'GET') {
+    if (url === '/api/report') return store.report(searchParams.get('range') ?? 'week');
     if (url === '/api/state') return store.state();
     if (url === '/api/export') return store.exportData();
     if (url === '/api/wallet') return store.wallet();
@@ -54,9 +55,9 @@ async function api(req, url) {
 const files = new Map([['/', ['index.html', 'text/html']], ['/index.html', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']], ['/style.css', ['style.css', 'text/css']]]);
 http.createServer(async (req, res) => {
   try {
-    const url = new URL(req.url, 'http://localhost').pathname;
+    const { pathname: url, searchParams } = new URL(req.url, 'http://localhost');
     if (url.startsWith('/api/')) {
-      const result = await api(req, url);
+      const result = await api(req, url, searchParams);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(JSON.stringify(result));
     }

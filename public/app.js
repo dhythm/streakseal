@@ -105,8 +105,37 @@ function periods(target, habitId) {
   target.elements.openAfterDays.innerHTML = days.map(day=>`<option value="${day}">${({1:'翌日',7:freq==='weekly'?'翌週':'1週間後',30:freq==='monthly'?'翌月':'1か月後',90:'3か月後',365:'1年後'})[day]}（+${day}日）</option>`).join('');
 }
 function sender() { const shown = form.elements.authorType.value==='supporter'; select('#sender').hidden=!shown; form.elements.authorName.required=shown; }
+let reviewRange = 'week';
+let reviewRequest = 0;
+function renderReview({ startDate, endDate, totals, openedCapsules, perHabit }) {
+  select('#reviewPeriod').textContent = `${dateLabel(startDate)}〜${dateLabel(endDate)}`;
+  const metrics = [['続けた周期', totals.checkedPeriods, '周期'], ['開封したカプセル', totals.openedCapsules, '個'],
+    ['お休み券で救済した周期', totals.freezeUsed, '周期'], ['ガチャを回した回数', totals.spins, '回']];
+  const cards = metrics.map(([label, count, unit]) => `<div><dt>${label}</dt><dd><strong>${count}</strong> ${unit}</dd></div>`).join('');
+  const tickets = Object.entries(totals.tickets).map(([key, { gain, use }]) => `<li>${ticketNames[key]}：獲得 +${gain} ／ 使用 −${use}</li>`).join('');
+  const opened = openedCapsules.map(item => `<li><strong>${escapeHtml(item.title)}</strong> · ${escapeHtml(item.habitName)} · ${dateLabel(item.openedDate)} 開封</li>`).join('');
+  const rows = perHabit.map(habit => `<li><strong>${escapeHtml(habit.name)}</strong> · 期間内 ${habit.checkedPeriods}周期 · 現在の連続 ${habit.currentStreak}${frequency[habit.frequency][1]} · ${habit.status === 'active' ? '継続中' : '継続終了'}</li>`).join('');
+  const empty = !totals.checkedPeriods && !openedCapsules.length && !Object.values(totals.tickets).some(ticket => ticket.gain || ticket.use);
+  select('#reviewContent').innerHTML = `${empty ? '<p>この期間はまだ記録がありません。今日のチェックインから始めましょう。</p>' : ''}<dl class="review-metrics">${cards}</dl>
+    <h4>チケットの増減</h4><ul>${tickets}</ul><h4>この期間に開封したカプセル</h4>${opened ? `<ul>${opened}</ul>` : '<p>次の開封が、ここに新しい思い出として残ります。</p>'}
+    <h4>習慣ごとの記録</h4>${rows ? `<ul>${rows}</ul>` : '<p>習慣をひとつ追加して、最初の一歩を記録しましょう。</p>'}`;
+}
+async function refreshReview(range = reviewRange) {
+  reviewRange = range;
+  const request = ++reviewRequest;
+  document.querySelectorAll('[data-range]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.range === range)));
+  try {
+    const report = await api(`report?range=${range}`);
+    if (request === reviewRequest) renderReview(report);
+  } catch (err) {
+    if (request !== reviewRequest) return;
+    select('#reviewPeriod').textContent = 'レポートを取得できませんでした';
+    select('#reviewContent').textContent = '今週・今月のボタンで再読み込みできます。';
+    notify(err.message);
+  }
+}
 async function refresh() {
-  const [state, rows, capsules, inventory, requestRows] = await Promise.all([api('state'), api('habits'), api('capsules'), api('wallet'), api('support-requests')]);
+  const [state, rows, capsules, inventory, requestRows] = await Promise.all([api('state'), api('habits'), api('capsules'), api('wallet'), api('support-requests'), refreshReview()]);
   requests = requestRows;
   select('#requestList').innerHTML = requests.map(requestCard).join('');
   wallet = inventory;
@@ -170,6 +199,7 @@ async function showPrize({ prize }) {
 }
 document.addEventListener('click',event=>{
   const button=event.target.closest('button'); if(!button || busy) return;
+  if(button.dataset.range) return refreshReview(button.dataset.range);
   if(button.id==='exportData') downloadBackup();
   if(button.id==='importData') backupFile.click();
   if(button.dataset.dialog) select('#'+button.dataset.dialog).showModal();
