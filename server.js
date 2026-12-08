@@ -1,0 +1,57 @@
+const http = require('node:http');
+const { readFile } = require('node:fs/promises');
+const path = require('node:path');
+const store = require('./lib/store');
+
+function error(status, message) { throw Object.assign(new Error(message), { status }); }
+async function input(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 65536) error(413, '入力が長すぎます。');
+    chunks.push(chunk);
+  }
+  try {
+    const value = JSON.parse(Buffer.concat(chunks).toString());
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  } catch {}
+  error(400, 'JSONオブジェクトを指定してください。');
+}
+async function api(req, url) {
+  if (req.method === 'GET') {
+    if (url === '/api/state') return store.state();
+    if (url === '/api/habits') return store.habits();
+    if (url === '/api/capsules') return store.capsules();
+  }
+  if (req.method === 'POST') {
+    if (url === '/api/habits') return store.createHabit(await input(req));
+    if (url === '/api/capsules') return store.createCapsule(await input(req));
+    if (url === '/api/demo/reset') return store.reset();
+    if (url === '/api/demo/advance') return store.advance((await input(req)).days);
+    const check = url.match(/^\/api\/habits\/([^/]+)\/checkin$/);
+    const open = url.match(/^\/api\/capsules\/([^/]+)\/open$/);
+    if (check) return store.checkin(check[1]);
+    if (open) return store.openCapsule(open[1]);
+  }
+  error(404, 'APIが見つかりません。');
+}
+const files = new Map([['/', ['index.html', 'text/html']], ['/index.html', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']], ['/style.css', ['style.css', 'text/css']]]);
+http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, 'http://localhost').pathname;
+    if (url.startsWith('/api/')) {
+      const result = await api(req, url);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify(result));
+    }
+    if (req.method !== 'GET' || !files.has(url)) error(404, 'ページが見つかりません。');
+    const [name, type] = files.get(url);
+    const data = await readFile(path.join(__dirname, 'public', name));
+    res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8` });
+    res.end(data);
+  } catch (err) {
+    res.writeHead(err.status || 500, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ error: err.status ? err.message : 'サーバーエラーです。' }));
+  }
+}).listen(process.env.PORT || 3000, () => console.log(`つづけるカプセル: http://localhost:${process.env.PORT || 3000}`));

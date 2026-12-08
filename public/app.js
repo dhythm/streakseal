@@ -1,0 +1,81 @@
+'use strict';
+const select = selector => document.querySelector(selector);
+const paths = {
+  capsule: '<g transform="rotate(42 12 12)"><rect x="6.5" y="2" width="11" height="20" rx="5.5"/><path d="M7 12h10m-7-5v2"/></g>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  archive: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9m-10 4h6"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>', reset: '<path d="M4 5v5h5M4 10a8 8 0 1 1 1 8"/>',
+  run: '<path d="m4 7 4 3 3-4 2 3-1 3 3 2 5 1q2 1 1 4H4q-2 0-2-2l2-10Zm9 4-2 2m5 0-2 2M3 16q8 3 18 1"/>', book: '<path d="M12 6q-4-3-10-2v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',
+  check: '<path d="m5 12 4 4L19 6"/>', lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>', mail: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="m3 6 9 7 9-7"/>', calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>', leaf:'<path d="M4 19Q1 5 20 3q2 16-13 15m-3 3L15 9"/>'
+};
+const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
+document.querySelectorAll('[data-icon]').forEach(el => el.innerHTML = icon(el.dataset.icon));
+const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
+const dateLabel = date => `${Number(date.slice(5,7))}月${Number(date.slice(8,10) || 1)}日`;
+const frequency = { daily:['毎日','日','今日'], weekly:['毎週','週','今週'], monthly:['毎月','か月','今月'] };
+let habits = [];
+let busy = false;
+async function api(path, data) {
+  const response = await fetch(`/api/${path}`, data === undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result;
+}
+function habitCard(habit) {
+  const [freq, unit, current] = frequency[habit.frequency];
+  const [symbol, theme] = ({run:['run','mint'], english:['book','blue'], early:['sun','peach']})[habit.id] || ['leaf','mint'];
+  const active = habit.status === 'active';
+  return `<article class="panel habit"><div class="cardtop"><span class="iconbox ${theme}">${icon(symbol)}</span><span class="freq">${freq}</span></div><h3>${escapeHtml(habit.name)}</h3><div class="streak"><span class="status ${active?'green':'gray'}"><i></i>${active?'継続中':'継続終了'}</span><span>${active?`継続 <b>${habit.currentStreak}</b> ${unit}`:`${dateLabel(habit.brokePeriod)}に途切れた`}</span></div><button class="checkin" data-check="${habit.id}" ${habit.checkedCurrentPeriod?'disabled':''}>${icon('check')}${habit.checkedCurrentPeriod?'済み':current+'やった'}</button></article>`;
+}
+function capsuleCard(item) {
+  const habit = habits.find(row => row.id === item.habitId);
+  const unit = frequency[habit.frequency][1];
+  const [label, tone] = {sealed:['封印中','purple'],openable:['開封できます','green'],opened:['開封済み','green'],locked:['未開封のまま封印','gray']}[item.status];
+  let details;
+  if (item.status === 'sealed') details = `<strong class="countdown">あと${item.remainingDays}日</strong><span>（${item.remainingPeriods}周期）で開封</span>`;
+  if (item.status === 'openable') details = `<button class="primary" data-open="${item.id}">カプセルを開封</button>`;
+  if (item.status === 'locked') details = `<b>あと${item.missedCount}${unit}続けていれば…</b><p>${dateLabel(item.firstMissedDate)}の周期に途切れていなければ、${dateLabel(item.openDate)}に開けられました。</p>`;
+  if (item.status === 'opened') details = `<p class="letter">${escapeHtml(item.body)}</p><details><summary>チェックイン履歴 · ${item.history.length}周期</summary>${item.history.map(row=>`<span class="record">${row.periodKey} ${row.checked?'✓':'−'}</span>`).join('')}</details>`;
+  return `<article class="panel capsule ${item.status}"><div class="cardtop"><span class="status ${tone}">${icon(item.status==='sealed'||item.status==='locked'?'lock':'mail')}${label}</span><span class="habit-tag">${escapeHtml(habit.name)}</span></div><h3>${escapeHtml(item.title)}</h3><div class="sender">${icon('mail')} ${escapeHtml(item.authorName)}から</div><div class="capsulefoot"><div>${icon('calendar')} 開封予定日：${dateLabel(item.openDate)}</div><div>${details}</div></div></article>`;
+}
+const form = select('#capsuleForm');
+function periods() {
+  const freq = habits.find(habit=>habit.id===form.elements.habitId.value)?.frequency;
+  const days = freq==='daily'?[1,7,30,90,365]:freq==='weekly'?[7,30,90,365]:[30,90,365];
+  form.elements.openAfterDays.innerHTML = days.map(day=>`<option value="${day}">${({1:'翌日',7:freq==='weekly'?'翌週':'1週間後',30:freq==='monthly'?'翌月':'1か月後',90:'3か月後',365:'1年後'})[day]}（+${day}日）</option>`).join('');
+}
+function sender() { const shown = form.elements.authorType.value==='supporter'; select('#sender').hidden=!shown; form.elements.authorName.required=shown; }
+async function refresh() {
+  const [state, rows, capsules] = await Promise.all([api('state'), api('habits'), api('capsules')]);
+  habits = rows;
+  select('#today').textContent = `${state.today.slice(0,4)}年${dateLabel(state.today)}`;
+  select('#offset').textContent = `+${state.dayOffset}日`;
+  select('#habitList').innerHTML = rows.map(habitCard).join('');
+  select('#capsuleList').innerHTML = capsules.map(capsuleCard).join('');
+  select('#habitCount').textContent = rows.length; select('#capsuleCount').textContent = capsules.length;
+  form.elements.habitId.innerHTML = rows.map(row=>`<option value="${row.id}">${escapeHtml(row.name)}</option>`).join(''); periods(); sender();
+}
+let timer;
+function notify(message) { const node=select('#notice'); node.textContent=message; node.classList.add('show'); clearTimeout(timer); timer=setTimeout(()=>node.classList.remove('show'),3400); }
+async function action(path, data, message, completed) {
+  if (busy) return;
+  busy=true;
+  try { await api(path,data); if(completed) completed(); await refresh(); notify(message); }
+  catch(err) { notify(err.message); } finally { busy=false; }
+}
+form.elements.habitId.onchange=periods; form.elements.authorType.onchange=sender;
+document.addEventListener('click',event=>{
+  const button=event.target.closest('button'); if(!button || busy) return;
+  if(button.dataset.dialog) select('#'+button.dataset.dialog).showModal();
+  if(button.hasAttribute('data-close')) button.closest('dialog').close();
+  if(button.dataset.days) action('demo/advance',{days:Number(button.dataset.days)},'デモ時計を進めました');
+  if(button.id==='reset' && confirm('追加したデータを削除し、初期状態に戻しますか？')) action('demo/reset',{},'初期状態に戻しました');
+  if(button.dataset.check) action(`habits/${button.dataset.check}/checkin`,{},'チェックインしました');
+  if(button.dataset.open) action(`capsules/${button.dataset.open}/open`,{},'カプセルを開封しました');
+});
+document.addEventListener('submit',event=>{
+  event.preventDefault(); const target=event.target; const data=Object.fromEntries(new FormData(target)); const capsule=target===form;
+  if(capsule) data.openAfterDays=Number(data.openAfterDays);
+  action(capsule?'capsules':'habits',data,capsule?'メッセージを封印しました':'習慣を追加しました',()=>{target.reset(); target.closest('dialog').close();});
+});
+function navState(){ document.querySelectorAll('nav a').forEach(link=>link.classList.toggle('selected',link.hash===(location.hash==='#capsules'?'#capsules':'#top'))); }
+window.addEventListener('hashchange',navState); navState(); refresh().catch(err=>notify(err.message));
