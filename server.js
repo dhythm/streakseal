@@ -4,12 +4,12 @@ const path = require('node:path');
 const store = require('./lib/store');
 
 function error(status, message) { throw Object.assign(new Error(message), { status }); }
-async function input(req, allowEmpty = false) {
+async function input(req, allowEmpty = false, limit = 65536) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 65536) error(413, '入力が長すぎます。');
+    if (size > limit) error(413, '入力が長すぎます。');
     chunks.push(chunk);
   }
   if (allowEmpty && size === 0) return {};
@@ -22,12 +22,14 @@ async function input(req, allowEmpty = false) {
 async function api(req, url) {
   if (req.method === 'GET') {
     if (url === '/api/state') return store.state();
+    if (url === '/api/export') return store.exportData();
     if (url === '/api/wallet') return store.wallet();
     if (url === '/api/habits') return store.habits();
     if (url === '/api/capsules') return store.capsules();
     if (url === '/api/support-requests') return store.supportRequests();
   }
   if (req.method === 'POST') {
+    if (url === '/api/import') return store.importData(await input(req, false, 2 * 1024 * 1024));
     if (url === '/api/gacha/spin') return store.spin();
     if (url === '/api/habits') return store.createHabit(await input(req));
     if (url === '/api/capsules') return store.createCapsule(await input(req));

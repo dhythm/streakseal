@@ -20,7 +20,7 @@ const ticketNames = { freeze:'お休み券', advance:'前倒しクリア券', hi
 const prizeNames = { freeze:ticketNames.freeze, advance:ticketNames.advance, hint:ticketNames.hint, again:'もう一回' };
 let busy = false;
 async function api(path, data) {
-  const response = await fetch(`/api/${path}`, data === undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
+  const response = await fetch(`/api/${path}`, data === undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json'}, body:data instanceof File ? data : JSON.stringify(data)});
   const result = await response.json();
   if (!response.ok) throw new Error(result.error);
   return result;
@@ -134,6 +134,28 @@ async function action(path, data, message, completed) {
   catch(err) { notify(err.message); } finally { busy=false; }
 }
 form.elements.habitId.onchange=()=>periods(form, form.elements.habitId.value); form.elements.authorType.onchange=sender;
+async function downloadBackup() {
+  busy = true;
+  try {
+    const backup = await api('export');
+    const url = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `streakseal-${backup.exportedAt}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  } catch (err) { notify(err.message); } finally { busy = false; }
+}
+const backupFile = select('#backupFile');
+backupFile.onchange = () => {
+  const [file] = backupFile.files;
+  backupFile.value = '';
+  if (!file || busy) return;
+  if (file.size > 2 * 1024 * 1024) return notify('インポートできるファイルは2MBまでです。');
+  if (confirm('現在の記録はすべて置き換わります。インポートしますか？')) {
+    action('import', file, '記録をインポートしました', () => { select('#spinResult').textContent = ''; });
+  }
+};
 async function showPrize({ prize }) {
   const result = select('#spinResult');
   if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -148,6 +170,8 @@ async function showPrize({ prize }) {
 }
 document.addEventListener('click',event=>{
   const button=event.target.closest('button'); if(!button || busy) return;
+  if(button.id==='exportData') downloadBackup();
+  if(button.id==='importData') backupFile.click();
   if(button.dataset.dialog) select('#'+button.dataset.dialog).showModal();
   if(button.dataset.preview) preview(requests.find(request=>request.token===button.dataset.preview));
   if(button.hasAttribute('data-close')) button.closest('dialog').close();

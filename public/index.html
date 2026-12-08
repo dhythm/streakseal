@@ -9,6 +9,10 @@
 <section id="capsules"><div class="sectionhead"><div><div class="eyebrow">TIME CAPSULES</div><h2>カプセル <small id="capsuleCount"></small></h2></div><button class="primary" data-dialog="capsuleDialog">＋ カプセルを作成</button></div><div class="capsulegrid" id="capsuleList"></div></section>
 <section id="archive"><div class="sectionhead"><div><div class="eyebrow">MEMORIES</div><h2>開封アーカイブ（思い出）</h2></div></div><div class="capsulegrid" id="archiveList"></div></section>
 <section id="supportRequests"><div class="sectionhead"><div><div class="eyebrow">SUPPORT REQUESTS</div><h2>応援リクエスト</h2></div><button class="primary" data-dialog="requestDialog">応援を頼む</button></div><p class="warning">リンクはダミーです。プレビューで相手役を体験できます。</p><div class="capsulegrid" id="requestList"></div></section>
+<section id="data"><div class="sectionhead"><div><div class="eyebrow">DATA</div><h2>データ</h2></div></div>
+<p class="warning">エクスポートファイルには封印中の手紙の本文も含まれます。自分のバックアップ用として大切に扱ってください。</p>
+<div class="clockbuttons"><button id="exportData">記録をエクスポート（JSON）</button><button id="importData">記録をインポート</button></div>
+<input id="backupFile" type="file" accept=".json" hidden></section>
 </main><footer>つづけるカプセル <span> / </span> HABIT × TIME CAPSULE</footer><div role="status" id="notice"></div>
 <dialog id="requestDialog" aria-labelledby="requestTitle"><form id="requestForm"><div class="formhead"><h2 id="requestTitle">応援を頼む</h2><button type="button" data-close aria-label="閉じる">×</button></div><label>習慣<select name="habitId" required></select></label><label>依頼文<textarea name="note" rows="4" required></textarea></label><button class="primary">依頼を作成する</button></form></dialog>
 <dialog id="previewDialog" aria-labelledby="previewTitle"><div class="formhead"><h2 id="previewTitle">応援メッセージ</h2><button type="button" data-close aria-label="閉じる">×</button></div><p class="warning">相手にはこの画面が見えます（プレビュー）</p><strong id="previewHabit"></strong><p class="letter" id="previewNote"></p>
