@@ -60,18 +60,21 @@ function habitCard(habit) {
 }
 function archiveCard(item) {
   const habit = habits.find(row => row.id === item.habitId);
-  return `<article class="panel capsule opened"><div class="cardtop"><span class="habit-tag">${escapeHtml(habit.name)}</span><span class="status purple">${item.kind === 'milestone' ? '節目' : '手紙'}</span></div><h3>${escapeHtml(item.title)}</h3><div class="sender">${periodLabel(item.openedDate, 'daily')} 開封 · ${item.openedStreak}周期続けて開封</div><p class="letter">${escapeHtml(item.body)}</p></article>`;
+  return `<article class="panel capsule opened"><div class="cardtop"><span class="habit-tag">${escapeHtml(habit.name)}</span><span class="status purple">${capsuleLabels[item.kind]}</span></div><h3>${escapeHtml(item.title)}</h3><div class="sender">${periodLabel(item.openedDate, 'daily')} 開封 · ${item.openedStreak}周期続けて開封</div><p class="letter">${escapeHtml(item.body)}</p></article>`;
 }
+const capsuleLabels = { milestone: '節目', anniversary: '記念日', letter: '手紙' };
 function capsuleCard(item) {
   const habit = habits.find(row => row.id === item.habitId);
   const unit = frequency[habit.frequency][1];
   const milestone = item.kind === 'milestone';
+  const anniversary = item.kind === 'anniversary';
   const [label, tone] = {sealed:['封印中','purple'],openable:['開封できます','green'],opened:['開封済み','green'],locked:['未開封のまま封印','gray']}[item.status];
   let details;
   if (item.status === 'sealed') details = milestone
     ? `${item.milestoneTarget}周期続くと開きます（現在${item.progressPeriods}周期／あと${item.remainingPeriods}周期）`
     : `<strong class="countdown">あと${item.remainingDays}日</strong><span>（${item.remainingPeriods}周期）で開封</span>`;
   if (item.status === 'sealed' && !milestone) {
+    if (anniversary) details += item.onTrack ? '<span class="status green">継続中</span>' : '<p>欠けあり：お休み券で補える場合があります。</p>';
     if (item.hintRevealed) details += `<p class="freeze-hint">本文は${item.bodyLength}文字です</p>`;
     else if (wallet.hint > 0) details += `<button data-hint="${item.id}">ヒント券で文字数をのぞく</button>`;
   }
@@ -79,8 +82,9 @@ function capsuleCard(item) {
   if (item.status === 'locked') details = `<b>あと${item.missedCount}${unit}続けていれば…</b><p>${dateLabel(item.firstMissedDate)}の周期に途切れていなければ、${dateLabel(item.openDate)}に開けられました。</p>`;
   if (item.status === 'locked' && item.rescuable) details += '<p class="freeze-hint">お休み券でカバーすれば、開封できるようになります。</p>';
   if (item.status === 'opened') details = `<p class="letter">${escapeHtml(item.body)}</p><details><summary>チェックイン履歴 · ${item.history.length}周期</summary>${item.history.map(row=>`<span class="record">${row.periodKey} ${row.viaFreeze?'❄ お休み券':row.viaAdvance?'✓ 前倒し':row.checked?'✓':'−'}</span>`).join('')}</details>`;
-  const schedule = milestone ? '' : `<div>${icon('calendar')} 開封予定日：${dateLabel(item.openDate)}</div>`;
-  return `<article class="panel capsule ${item.status}"><div class="cardtop"><span class="status ${tone}">${icon(item.status==='sealed'||item.status==='locked'?'lock':'mail')}${label}</span>${milestone ? '<span class="freq">節目</span>' : ''}<span class="habit-tag">${escapeHtml(habit.name)}</span></div><h3>${escapeHtml(item.title)}</h3><div class="sender">${icon('mail')} ${escapeHtml(item.authorName)}から</div><div class="capsulefoot">${schedule}<div>${details}</div></div></article>`;
+  const schedule = milestone ? '' : `<div>${icon('calendar')} ${anniversary ? `${dateLabel(item.openDate)}の記念日に開封予定` : `開封予定日：${dateLabel(item.openDate)}`}</div>`;
+  const badge = milestone || anniversary ? `<span class="freq">${capsuleLabels[item.kind]}</span>` : '';
+  return `<article class="panel capsule ${item.status}"><div class="cardtop"><span class="status ${tone}">${icon(item.status==='sealed'||item.status==='locked'?'lock':'mail')}${label}</span>${badge}<span class="habit-tag">${escapeHtml(habit.name)}</span></div><h3>${escapeHtml(item.title)}</h3><div class="sender">${icon('mail')} ${escapeHtml(item.authorName)}から</div><div class="capsulefoot">${schedule}<div>${details}</div></div></article>`;
 }
 const form = select('#capsuleForm');
 const requestForm = select('#requestForm');
@@ -105,6 +109,13 @@ function periods(target, habitId) {
   target.elements.openAfterDays.innerHTML = days.map(day=>`<option value="${day}">${({1:'翌日',7:freq==='weekly'?'翌週':'1週間後',30:freq==='monthly'?'翌月':'1か月後',90:'3か月後',365:'1年後'})[day]}（+${day}日）</option>`).join('');
 }
 function sender() { const shown = form.elements.authorType.value==='supporter'; select('#sender').hidden=!shown; form.elements.authorName.required=shown; }
+function updateCondition() {
+  const anniversary = select('#openCondition').value === 'anniversary';
+  for (const field of [form.elements.openAfterDays, form.elements.openOnDate]) {
+    field.disabled = (field.name === 'openOnDate') !== anniversary;
+    field.closest('label').hidden = field.disabled;
+  }
+}
 let reviewRange = 'week';
 let reviewRequest = 0;
 function renderReview({ startDate, endDate, totals, openedCapsules, perHabit }) {
@@ -152,7 +163,8 @@ async function refresh() {
   select('#habitCount').textContent = rows.length; select('#capsuleCount').textContent = capsules.length;
   const options = rows.map(row=>`<option value="${row.id}">${escapeHtml(row.name)}</option>`).join('');
   form.elements.habitId.innerHTML = requestForm.elements.habitId.innerHTML = options;
-  periods(form, form.elements.habitId.value); sender();
+  form.elements.openOnDate.min = new Date(Date.parse(state.today) + 86400000).toISOString().slice(0, 10);
+  periods(form, form.elements.habitId.value); sender(); updateCondition();
 }
 let timer;
 function notify(message) { const node=select('#notice'); node.textContent=message; node.classList.add('show'); clearTimeout(timer); timer=setTimeout(()=>node.classList.remove('show'),3400); }
@@ -163,6 +175,7 @@ async function action(path, data, message, completed) {
   catch(err) { notify(err.message); } finally { busy=false; }
 }
 form.elements.habitId.onchange=()=>periods(form, form.elements.habitId.value); form.elements.authorType.onchange=sender;
+select('#openCondition').onchange=updateCondition;
 async function downloadBackup() {
   busy = true;
   try {
@@ -219,7 +232,7 @@ document.addEventListener('click',event=>{
 });
 document.addEventListener('submit',event=>{
   event.preventDefault(); const target=event.target; const data=Object.fromEntries(new FormData(target)); const capsule=target===form;
-  if(capsule || target===responseForm) data.openAfterDays=Number(data.openAfterDays);
+  if(Object.hasOwn(data, 'openAfterDays')) data.openAfterDays=Number(data.openAfterDays);
   if(target===responseForm) return action(`support-requests/${target.dataset.token}/respond`,data,'応援を封印しました',()=>{
     target.reset(); target.hidden=true; select('#responseDone').hidden=false; select('#responseDone button').focus();
   });
