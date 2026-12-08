@@ -40,13 +40,26 @@ function freezePanel(habit) {
     : wallet.advance > 0 && habit.status === 'active' ? `<button data-advance="${habit.id}">前倒しクリア券で次の周期を先にやる</button>` : '';
   return used || action || advance ? `<div class="freeze-panel">${used ? `<span>お休み券 使用済み: ${used}</span>` : ''}${action}${advance}</div>` : '';
 }
+const timelineStates = { done:'チェックイン', freeze:'お休み券', advance:'前倒し', missed:'欠け', current:'今周期・未チェック', 'current-done':'今周期・チェック済み' };
+function timelineBand(timeline) {
+  const cells = timeline.map(({ periodKey, state, events }) => {
+    const label = escapeHtml([`${periodKey}：${timelineStates[state]}`, ...events.map(event => `${event.title}を${event.type === 'created' ? '作成' : '開封'}`)].join('\n'));
+    return `<li class="timeline-cell ${state}" title="${label}" aria-label="${label}">${events.length ? '•' : ''}</li>`;
+  });
+  const legend = Object.entries(timelineStates).map(([state, label]) => `<span><i class="timeline-cell ${state}"></i>${label}</span>`).join('');
+  return `<div class="timeline"><strong>習慣タイムライン</strong><ol class="timeline-band" aria-label="古い周期から順に表示">${cells.join('')}</ol><div class="timeline-legend">${legend}<span>• カプセルの出来事</span></div></div>`;
+}
 function habitCard(habit) {
   const [freq, unit, current] = frequency[habit.frequency];
   const [symbol, theme] = ({run:['run','mint'], english:['book','blue'], early:['sun','peach']})[habit.id] || ['leaf','mint'];
   const active = habit.status === 'active';
   const next = habit.nextMilestone;
   const progress = next ? `次の節目 ${next.target}${unit}まで あと${next.remaining}周期（自己ベスト${habit.maxStreak}周期）<progress aria-label="次の節目までの進捗" value="${habit.maxStreak}" max="${next.target}"></progress>` : '全ての節目を達成済み';
-  return `<article class="panel habit"><div class="cardtop"><span class="iconbox ${theme}">${icon(symbol)}</span><span class="freq">${freq}</span></div><h3>${escapeHtml(habit.name)}</h3><div class="streak"><span class="status ${active?'green':'gray'}"><i></i>${active?'継続中':'継続終了'}</span><span>${active?`継続 <b>${habit.currentStreak}</b> ${unit}`:`${dateLabel(habit.brokePeriod)}に途切れた`}</span></div><div class="milestone-progress">${progress}</div><button class="checkin" data-check="${habit.id}" ${habit.checkedCurrentPeriod?'disabled':''}>${icon('check')}${habit.checkedCurrentPeriod?'済み':current+'やった'}</button>${freezePanel(habit)}</article>`;
+  return `<article class="panel habit"><div class="cardtop"><span class="iconbox ${theme}">${icon(symbol)}</span><span class="freq">${freq}</span></div><h3>${escapeHtml(habit.name)}</h3><div class="streak"><span class="status ${active?'green':'gray'}"><i></i>${active?'継続中':'継続終了'}</span><span>${active?`継続 <b>${habit.currentStreak}</b> ${unit}`:`${dateLabel(habit.brokePeriod)}に途切れた`}</span></div><div class="milestone-progress">${progress}</div><button class="checkin" data-check="${habit.id}" ${habit.checkedCurrentPeriod?'disabled':''}>${icon('check')}${habit.checkedCurrentPeriod?'済み':current+'やった'}</button>${freezePanel(habit)}${timelineBand(habit.timeline)}</article>`;
+}
+function archiveCard(item) {
+  const habit = habits.find(row => row.id === item.habitId);
+  return `<article class="panel capsule opened"><div class="cardtop"><span class="habit-tag">${escapeHtml(habit.name)}</span><span class="status purple">${item.kind === 'milestone' ? '節目' : '手紙'}</span></div><h3>${escapeHtml(item.title)}</h3><div class="sender">${periodLabel(item.openedDate, 'daily')} 開封 · ${item.openedStreak}周期続けて開封</div><p class="letter">${escapeHtml(item.body)}</p></article>`;
 }
 function capsuleCard(item) {
   const habit = habits.find(row => row.id === item.habitId);
@@ -86,6 +99,8 @@ async function refresh() {
   select('#offset').textContent = `+${state.dayOffset}日`;
   select('#habitList').innerHTML = rows.map(habitCard).join('');
   select('#capsuleList').innerHTML = capsules.map(capsuleCard).join('');
+  const opened = capsules.filter(item => item.status === 'opened').sort((first, second) => second.openedDate.localeCompare(first.openedDate));
+  select('#archiveList').innerHTML = opened.length ? opened.map(archiveCard).join('') : '<p>まだ開封したカプセルはありません</p>';
   select('#habitCount').textContent = rows.length; select('#capsuleCount').textContent = capsules.length;
   form.elements.habitId.innerHTML = rows.map(row=>`<option value="${row.id}">${escapeHtml(row.name)}</option>`).join(''); periods(); sender();
 }
