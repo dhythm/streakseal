@@ -1,5 +1,17 @@
 # 変更履歴
 
+## 2026-12-08 PGlite による永続化
+- インメモリ store を PGlite 0.6.2＋Drizzle ORM 0.45.4 の8テーブルに移行。初回シード、デモ時計の永続化、トランザクション単位のチェックイン・開封・復元・リセットに対応。
+- API の公開形式とバックアップ v1 を維持し、未開封カプセルの本文はエクスポートだけに含める。既存の Route Handlers は共通の `handle` で Promise を待つため、画面・ルートの変更は不要。
+- `serverExternalPackages` に `@electric-sql/pglite` を指定。Node.js がパッケージに同梱された WASM とデータファイルを元のパスから読み込めるようにし、Next.js のサーバーバンドルに取り込まない。
+- Vitest は通常の保存先を使わず、メモリ内 DB とテスト専用ディレクトリで競合・CRUD・再起動後の復元を確認する。
+
+## 2026-12-08 TypeScript 化と開発用ツール
+- `app/` の画面・レイアウト・表示ヘルパー8本、Route Handler 21本、`lib/` のストア・シード・APIヘルパー3本を TypeScript 6.0.3（strict）に移行。共有モデルは `lib/types.ts` に集約し、インメモリのシングルトンとバックアップ形式 v1 を維持。
+- ESLint 9.39.5（eslint-config-next 16.5.1 / eslint-config-prettier 10.2.0）、Prettier 3.10.2、knip 6.53.0 を導入。Next.js の規約ファイルは knip の標準プラグインで検出する。
+- オーナーがデザインを編集中のため、`app/globals.css` と `DESIGN.md` は Prettier の対象外とし、整形差分との競合を避ける。
+- Vitest 5.1.2 で周期境界、ストリークの救済・前倒し、3種のカプセル開封、ガチャの確率と在庫上限、バックアップの復元・拒否、API エラーの互換性を検査する。
+
 ## 2026-12-08 Next.js 化
 - 画面を App Router と React に、REST API を Node.js の Route Handlers に移行。ストアを `globalThis` シングルトンにして同一プロセスで状態を共有。
 - 起動方法を `npm install` → `npm run build` → `npm start` に変更（開発時は `npm run dev`）。

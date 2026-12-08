@@ -1,0 +1,1 @@
+{ "project": ["**/*.{js,mjs,ts,tsx}", "!next-env.d.ts"] }

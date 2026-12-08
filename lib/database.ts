@@ -1,0 +1,306 @@
+import { PGlite } from '@electric-sql/pglite';
+import { getTableColumns, sql } from 'drizzle-orm';
+import type { PgTable } from 'drizzle-orm/pg-core';
+import { drizzle, type PgliteDatabase } from 'drizzle-orm/pglite';
+import { initialData } from './domain';
+import * as schema from './schema';
+import type { Capsule, Database, PeriodRecords } from './types';
+
+type Transaction = Parameters<Parameters<PgliteDatabase['transaction']>[0]>[0];
+
+async function load(tx: Transaction): Promise<Database> {
+  const state = Object.fromEntries(
+    (await tx.select().from(schema.appState)).map(({ key, value }) => [
+      key,
+      value,
+    ]),
+  );
+  if (
+    typeof state.dayOffset !== 'number' ||
+    typeof state.settledDate !== 'string'
+  )
+    throw new Error('デモ時計を読み込めません。');
+  const habits = (
+    await tx.select().from(schema.habits).orderBy(schema.habits.position)
+  ).map(
+    ({ id, name, createdDate, frequency, archived, freezeGrantStreaks }) => ({
+      id,
+      name,
+      createdDate,
+      frequency,
+      ...(archived !== null && { archived }),
+      freezeGrantStreaks,
+    }),
+  );
+  const records = (): PeriodRecords =>
+    Object.fromEntries(habits.map(({ id }) => [id, new Set<string>()]));
+  const checkins = records(),
+    freezes = records(),
+    prechecks = records();
+  for (const row of await tx
+    .select()
+    .from(schema.checkins)
+    .orderBy(schema.checkins.periodKey)) {
+    if (row.checked) checkins[row.habitId].add(row.periodKey);
+    if (row.viaFreeze) freezes[row.habitId].add(row.periodKey);
+    if (row.viaAdvance) prechecks[row.habitId].add(row.periodKey);
+  }
+  const capsules = (
+    await tx.select().from(schema.capsules).orderBy(schema.capsules.position)
+  ).map((row): Capsule => {
+    const {
+      id,
+      habitId,
+      kind,
+      title,
+      body,
+      authorName,
+      createdDate,
+      openedDate,
+      authorType,
+      hintRevealed,
+      targetDate,
+      onTrack,
+    } = row;
+    const common = {
+      id,
+      habitId,
+      title,
+      body,
+      authorName,
+      createdDate,
+      openedDate,
+      ...(authorType !== null && { authorType }),
+      ...(hintRevealed !== null && { hintRevealed }),
+    };
+    return kind === 'milestone'
+      ? {
+          ...common,
+          kind,
+          milestoneTarget: row.milestoneTarget!,
+          openDate: null,
+        }
+      : {
+          ...common,
+          kind,
+          openDate: row.openDate!,
+          ...(targetDate !== null && { targetDate }),
+          ...(onTrack !== null && { onTrack }),
+        };
+  });
+  const [{ spins, freeze, advance, hint }] = await tx
+    .select()
+    .from(schema.wallet);
+  const ticketLog = (
+    await tx.select().from(schema.walletLog).orderBy(schema.walletLog.position)
+  ).map(({ date, ticket, action, label }) => ({
+    date,
+    ticket,
+    label,
+    ...(action !== null && { action }),
+  }));
+  const gachaLog = (
+    await tx
+      .select()
+      .from(schema.gachaHistory)
+      .orderBy(schema.gachaHistory.position)
+  ).map(({ date, prize }) => ({ date, prize }));
+  const supportRequests = (
+    await tx
+      .select()
+      .from(schema.supportRequests)
+      .orderBy(schema.supportRequests.position)
+  ).map(({ token, habitId, note, createdDate, status, capsuleId }) => ({
+    token,
+    habitId,
+    note,
+    createdDate,
+    capsuleId,
+    ...(status !== null && { status }),
+  }));
+  return {
+    dayOffset: state.dayOffset,
+    settledDate: state.settledDate,
+    habits,
+    capsules,
+    checkins,
+    freezes,
+    prechecks,
+    wallet: { spins, freeze, advance, hint },
+    ticketLog,
+    gachaLog,
+    supportRequests,
+  };
+}
+
+function rows(data: Database) {
+  const ordered = <Item>(items: Item[]) =>
+    items.map((item, position) => ({ ...item, position }));
+  const newestFirst = <Item>(items: Item[]) =>
+    items.map((item, index) => ({ ...item, position: index - items.length }));
+  return {
+    habits: ordered(data.habits),
+    capsules: ordered(data.capsules),
+    supportRequests: newestFirst(data.supportRequests),
+    checkins: data.habits.flatMap(({ id: habitId }) =>
+      [
+        ...new Set([
+          ...data.checkins[habitId],
+          ...data.freezes[habitId],
+          ...data.prechecks[habitId],
+        ]),
+      ].map((periodKey) => ({
+        habitId,
+        periodKey,
+        checked: data.checkins[habitId].has(periodKey),
+        viaFreeze: data.freezes[habitId].has(periodKey),
+        viaAdvance: data.prechecks[habitId].has(periodKey),
+      })),
+    ),
+    wallet: [{ id: 1, ...data.wallet }],
+    walletLog: newestFirst(data.ticketLog),
+    gachaHistory: newestFirst(data.gachaLog),
+    appState: [
+      { key: 'dayOffset', value: data.dayOffset },
+      { key: 'settledDate', value: data.settledDate },
+    ],
+  };
+}
+type Rows = ReturnType<typeof rows>;
+
+async function sync<Table extends PgTable>(
+  tx: Transaction,
+  table: Table,
+  keys: (keyof Table['$inferInsert'] & string)[],
+  before: Table['$inferInsert'][],
+  after: Table['$inferInsert'][],
+) {
+  const keyOf = (row: Table['$inferInsert']) =>
+    JSON.stringify(keys.map((key) => row[key]));
+  const old = new Map(before.map((row) => [keyOf(row), JSON.stringify(row)]));
+  const changed = after.filter((row) => {
+    const key = keyOf(row);
+    const previous = old.get(key);
+    old.delete(key);
+    return previous !== JSON.stringify(row);
+  });
+  const keyColumns = keys.map((key) => sql.identifier(key));
+  if (old.size) {
+    const removed = before.filter((row) => old.has(keyOf(row)));
+    await tx.execute(
+      sql`delete from ${table} using jsonb_populate_recordset(null::${table}, ${JSON.stringify(removed)}::jsonb) as removed where ${sql.join(
+        keyColumns.map((column) => sql`${table}.${column} = removed.${column}`),
+        sql` and `,
+      )}`,
+    );
+  }
+  if (changed.length) {
+    const updates = Object.values(getTableColumns(table))
+      .filter((col) => !keys.some((key) => key === col.name))
+      .map(
+        (col) =>
+          sql`${sql.identifier(col.name)} = excluded.${sql.identifier(col.name)}`,
+      );
+    await tx.execute(
+      sql`insert into ${table} select * from jsonb_populate_recordset(null::${table}, ${JSON.stringify(changed)}::jsonb) on conflict (${sql.join(keyColumns, sql`, `)}) do update set ${sql.join(updates, sql`, `)}`,
+    );
+  }
+}
+
+async function save(tx: Transaction, before: Rows | undefined, after: Rows) {
+  await sync(tx, schema.habits, ['id'], before?.habits ?? [], after.habits);
+  await sync(
+    tx,
+    schema.checkins,
+    ['habitId', 'periodKey'],
+    before?.checkins ?? [],
+    after.checkins,
+  );
+  await sync(
+    tx,
+    schema.capsules,
+    ['id'],
+    before?.capsules ?? [],
+    after.capsules,
+  );
+  await sync(
+    tx,
+    schema.supportRequests,
+    ['token'],
+    before?.supportRequests ?? [],
+    after.supportRequests,
+  );
+  await sync(tx, schema.wallet, ['id'], before?.wallet ?? [], after.wallet);
+  await sync(
+    tx,
+    schema.walletLog,
+    ['position'],
+    before?.walletLog ?? [],
+    after.walletLog,
+  );
+  await sync(
+    tx,
+    schema.gachaHistory,
+    ['position'],
+    before?.gachaHistory ?? [],
+    after.gachaHistory,
+  );
+  await sync(
+    tx,
+    schema.appState,
+    ['key'],
+    before?.appState ?? [],
+    after.appState,
+  );
+}
+
+async function connect() {
+  const dir = process.env.STREAKSEAL_DATA_DIR;
+  const client = new PGlite(
+    dir === 'memory://' ? undefined : dir || './.pglite',
+  );
+  const db = drizzle(client);
+  try {
+    await db.transaction(async (tx) => {
+      for (const statement of schema.ddl) await tx.execute(statement);
+      if (
+        !(
+          await tx
+            .select({ key: schema.appState.key })
+            .from(schema.appState)
+            .limit(1)
+        ).length
+      )
+        await save(tx, undefined, rows(initialData()));
+    });
+    return db;
+  } catch (error) {
+    await client.close();
+    throw error;
+  }
+}
+declare global {
+  var __streaksealConnection: ReturnType<typeof connect> | undefined;
+}
+
+export async function transact<Result>(operation: (data: Database) => Result) {
+  const db = await (globalThis.__streaksealConnection ??= connect().catch(
+    (error) => {
+      globalThis.__streaksealConnection = undefined;
+      throw error;
+    },
+  ));
+  return db.transaction(async (tx) => {
+    const data = await load(tx);
+    const before = structuredClone(rows(data));
+    const result = operation(data);
+    await save(tx, before, rows(data));
+    return result;
+  });
+}
+
+export async function closeDatabase() {
+  const db = await globalThis.__streaksealConnection;
+  await db?.$client.close();
+  globalThis.__streaksealConnection = undefined;
+}

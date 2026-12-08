@@ -1,5 +1,7 @@
 node_modules/
+.pglite/
 .next/
 next-env.d.ts
 *.log
 .DS_Store
+*.tsbuildinfo

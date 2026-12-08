@@ -12,6 +12,20 @@ npm start
 
 `http://localhost:3000` を開きます。ポートは環境変数 `PORT` で変更できます（既定は3000）。開発時は `npm run dev` でも起動できます。
 
+## 開発用コマンド
+
+| コマンド | 用途 |
+| --- | --- |
+| `npm run dev` | 開発サーバーを起動 |
+| `npm run typecheck` | strict モードで TypeScript の型を検査 |
+| `npm run lint` | ESLint で Next.js・React・TypeScript のコードを検査 |
+| `npm run format` / `npm run format:check` | Prettier でコードと JSON を整形／書き換えずに検査 |
+| `npm run knip` | 未使用ファイル・エクスポート・依存を検査 |
+| `npm test` | Vitest でストアと API の単体テストを実行 |
+| `npm run build` / `npm start` | 本番用にビルド／ビルド済みのアプリを起動 |
+
+既存デザインの和文フォントは `next/font/google` がビルド時に取得してセルフホストします。キャッシュのない環境での本番ビルドには Google Fonts への接続が必要です。
+
 ## デモ時計
 
 日付の基準はUTCです。時計バーは実際の今日に日数を加え、+1日／+1週間（7日）／+1か月（30日）進めます。「ランニング」で今日チェックインしてから1日進めると「1か月続けた自分へ」を開封できます。チェックインせずに1日進めた場合も、ランニングのカードでお休み券を使えば、この手紙を開封できます。リセットで追加・変更したデータは消え、起動時と同じ構成のシードを実際の今日を基準に生成します。
@@ -77,8 +91,36 @@ npm start
 
 ファイル形式は `app: "streakseal"`、`version: 1` のJSONです。チェックイン・お休み券・前倒しの記録は習慣ID別のソート済み周期キー配列で保存します。これは将来のDB移行にも使える交換形式です。
 
-## モックとDBへの差し替え
+## DB の起動と初期化
 
-Next.js App Router の画面は `app/page.js` にあり、`app/api` の Route Handlers は `lib/store.js` の公開関数経由でのみデータにアクセスします。`lib/store.js` が時計・習慣・チェックイン集合・カプセル・応援リクエストを1つのインメモリオブジェクトに保持します。`lib/seed.js` は相対日付でサンプルを生成します。インメモリ状態は `globalThis` のシングルトンとして同一プロセスの Route Handler 間で共有し、再起動すると消えます。ブラウザーは操作後に一覧を再取得し、バックアップ以外のAPIは開封済みの本文だけを返します。
+別途 PostgreSQL サーバーを起動する必要はありません。初回 API アクセス時に PGlite がプロジェクト直下の `.pglite/` を作り、テーブル作成と `lib/seed.ts` の投入を同一トランザクションで行います。以後は同じディレクトリを使えば、時計も記録も再起動後に残ります。保存先はサーバー起動前に `STREAKSEAL_DATA_DIR` で指定でき、`memory://` ならプロセス終了時に破棄されます。同じディレクトリを複数プロセスで同時に開かないでください。
 
-DBへの移行時はストアの公開関数を維持し、その内部を永続化します。チェックインは `(habitId, periodKey)` の一意制約を設け、開封条件の確認と開封済み更新は同じトランザクションで行います。これは共有デモで、ユーザー認証や本文の暗号化はありません。本番ではアクセス制御を追加し、デモ時計の操作を無効化してください。
+画面のリセットまたは `POST /api/demo/reset`（JSON ボディ `{}`）で、**全記録を破棄**し今日基準のシードに戻します。必要な記録は先にエクスポートしてください。物理的に新しい DB で試す場合は、サーバーを停止し、別の空ディレクトリを指定して起動します。
+
+### API での確認手順（エージェント向け）
+
+作業用 DB で `STREAKSEAL_DATA_DIR="$(mktemp -d)" npm run dev` を起動し、別の端末で次を実行します（`curl`・`jq` を使用）。削除専用 API はなく、最後のリセットが追加行を削除します。
+
+```sh
+api=http://localhost:3000/api
+post() { curl -fsS -H 'Content-Type: application/json' -d "$2" "$api/$1"; }
+id=$(post habits '{"name":"DB確認","frequency":"daily"}' | jq -er .id)
+curl -fsS "$api/habits" | jq -e --arg id "$id" 'any(.[]; .id == $id)'
+payload=$(jq -nc --arg id "$id" '{habitId:$id,title:"明日へ",body:"確認用本文",authorType:"self",openAfterDays:1}')
+letter=$(post capsules "$payload" | jq -er 'select(has("body") | not) | .id')
+post "habits/$id/checkin" '{}' | jq -e .checkedCurrentPeriod
+post demo/advance '{"days":1}'
+post "capsules/$letter/open" '{}' | jq -e '.status == "opened" and .body == "確認用本文"'
+post demo/reset '{}'
+curl -fsS "$api/habits" | jq -e --arg id "$id" 'all(.[]; .id != $id)'
+```
+
+### スキーマとストアの境界
+
+Node.js の Route Handlers だけが `lib/store.ts` の非同期関数を呼びます。`lib/schema.ts` に Drizzle のテーブルと冪等な DDL、`lib/database.ts` に接続と保存処理、`lib/domain.ts` に開封判定などの業務ルールがあります。接続の初期化 Promise を `globalThis` で共有します。小規模デモ向けに各操作は DB のスナップショットを読み、変更された行だけを同じトランザクションで保存します。プロセス内のコピーを次のリクエストへ持ち越しません。
+
+- `habits` は習慣・表示順・報酬付与済みの節目、`checkins` は習慣 ID と周期キーを複合主キーとし、通常・救済・前倒しを区別します。
+- `capsules` は本文・差出人・開封条件・開封日を保存します。封印中／開封可能などの表示状態と履歴は記録から算出し、未開封の本文はバックアップ以外に出しません。
+- `wallet` は残高、`wallet_log` は収支、`gacha_history` は抽選履歴、`support_requests` は応援依頼と回答先カプセル、`app_state` は時計のオフセットと精算日を保持します。
+
+共有デモにはユーザー認証や本文の暗号化はありません。DB とバックアップは非公開で管理してください。

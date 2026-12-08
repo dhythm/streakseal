@@ -1,0 +1,5 @@
+# オーナーがデザインを編集中のため、整形差分との競合を避ける。
+app/globals.css
+DESIGN.md
+.next/
+next-env.d.ts

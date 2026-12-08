@@ -1,1 +1,2 @@
-export default {};
+const config = { serverExternalPackages: ['@electric-sql/pglite'] };
+export default config;

@@ -1,0 +1,179 @@
+export type Frequency = 'daily' | 'weekly' | 'monthly';
+export interface Habit {
+  id: string;
+  name: string;
+  frequency: Frequency;
+  createdDate: string;
+  archived?: boolean;
+  freezeGrantStreaks: unknown[];
+}
+interface CapsuleMeta {
+  id: string;
+  habitId: string;
+  title: string;
+  body: string;
+  authorName: string;
+  authorType?: 'system' | 'self' | 'supporter';
+  createdDate: string;
+  openedDate: string | null;
+  hintRevealed?: boolean;
+}
+export type Capsule = CapsuleMeta &
+  (
+    | { kind: 'milestone'; milestoneTarget: number; openDate: null }
+    | {
+        kind: 'letter' | 'anniversary';
+        openDate: string;
+        targetDate?: string;
+        onTrack?: boolean;
+      }
+  );
+export type LimitedTicket = 'freeze' | 'advance' | 'hint';
+export type Ticket = LimitedTicket | 'spin';
+export type Prize = LimitedTicket | 'again';
+export type Wallet = Record<LimitedTicket | 'spins', number>;
+interface TicketEntry {
+  date: string;
+  ticket: Ticket;
+  action?: 'gain' | 'use';
+  label: string;
+}
+interface GachaEntry {
+  date: string;
+  prize: Prize;
+}
+export interface SupportRequest {
+  token: string;
+  habitId: string;
+  note: string;
+  createdDate: string;
+  status?: 'pending' | 'fulfilled';
+  capsuleId?: string | null;
+}
+export type PeriodRecords = Record<string, Set<string>>;
+export interface Database {
+  dayOffset: number;
+  settledDate: string;
+  habits: Habit[];
+  capsules: Capsule[];
+  wallet: Wallet;
+  ticketLog: TicketEntry[];
+  gachaLog: GachaEntry[];
+  supportRequests: SupportRequest[];
+  checkins: PeriodRecords;
+  freezes: PeriodRecords;
+  prechecks: PeriodRecords;
+}
+type RecordKey = 'checkins' | 'freezes' | 'prechecks';
+export type Backup = Omit<Database, RecordKey> &
+  Record<RecordKey, Record<string, string[]>> & {
+    app: 'streakseal';
+    version: 1;
+    exportedAt: string;
+  };
+export interface HistoryEntry {
+  periodKey: string;
+  checked: boolean;
+  viaFreeze: boolean;
+  viaAdvance: boolean;
+}
+export interface TimelineEvent {
+  capsuleId: string;
+  title: string;
+  type: 'created' | 'opened';
+}
+type HabitStatus =
+  | { status: 'broken'; brokePeriod: string }
+  | { status: 'active'; brokePeriod: null };
+export type HabitView = Pick<
+  Habit,
+  'id' | 'name' | 'frequency' | 'createdDate'
+> &
+  HabitStatus & {
+    archived: boolean;
+    currentStreak: number;
+    maxStreak: number;
+    checkedCurrentPeriod: boolean;
+    nextMilestone: { target: number; remaining: number } | null;
+    nextMissedPeriod: string | null;
+    frozenPeriods: string[];
+    precheckedPeriods: string[];
+    nextPeriodPrechecked: boolean;
+    timeline: {
+      periodKey: string;
+      state:
+        'advance' | 'freeze' | 'current-done' | 'current' | 'done' | 'missed';
+      events: TimelineEvent[];
+    }[];
+  };
+type DatedMeta = Omit<Extract<Capsule, { openDate: string }>, 'body'>;
+type MilestoneMeta = Omit<Extract<Capsule, { kind: 'milestone' }>, 'body'>;
+export type CapsuleView =
+  | ((DatedMeta | MilestoneMeta) &
+      (
+        | {
+            status: 'opened';
+            openedDate: string;
+            body: string;
+            history: HistoryEntry[];
+            openedStreak: number;
+          }
+        | { status: 'openable' }
+      ))
+  | (MilestoneMeta & {
+      status: 'sealed';
+      progressPeriods: number;
+      remainingPeriods: number;
+    })
+  | (DatedMeta &
+      (
+        | {
+            status: 'sealed';
+            remainingDays: number;
+            remainingPeriods: number;
+            bodyLength?: number;
+          }
+        | {
+            status: 'locked';
+            missedCount: number;
+            rescuable: boolean;
+            firstMissedDate: string;
+          }
+      ));
+export interface Report {
+  range: 'week' | 'month';
+  startDate: string;
+  endDate: string;
+  totals: {
+    checkedPeriods: number;
+    freezeUsed: number;
+    openedCapsules: number;
+    spins: number;
+    tickets: Record<Ticket, { gain: number; use: number }>;
+    activeHabits: number;
+    currentStreak: number;
+  };
+  openedCapsules: { title: string; habitName: string; openedDate: string }[];
+  perHabit: {
+    habitId: string;
+    name: string;
+    frequency: Frequency;
+    checkedPeriods: number;
+    openedCount: number;
+    currentStreak: number;
+    maxStreak: number;
+    status: HabitStatus['status'];
+  }[];
+}
+export interface DashboardData {
+  state: { today: string; dayOffset: number };
+  habits: HabitView[];
+  capsules: CapsuleView[];
+  wallet: Wallet & {
+    log: TicketEntry[];
+    limits: Record<LimitedTicket, number>;
+    nearLimit: LimitedTicket[];
+  };
+  requests: (SupportRequest & { habitName: string; mockUrl: string })[];
+  history: GachaEntry[];
+}
