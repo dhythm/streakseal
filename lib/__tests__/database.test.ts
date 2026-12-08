@@ -26,6 +26,7 @@ it('DBを開き直しても習慣・封印・時計が残り、リセットで�
     habitId,
     title: '明日へ',
     body: '保存した本文',
+    photo: '/photos/photo-1.svg',
     authorType: 'self',
     openAfterDays: 1,
   });
@@ -51,7 +52,8 @@ it('DBを開き直しても習慣・封印・時計が残り、リセットで�
     expect.objectContaining({ id: habitId, archived: true }),
   );
   const sealed = (await store.capsules()).find((item) => item.id === id);
-  expect(sealed).toMatchObject({ status: 'openable' });
+  expect(sealed).toMatchObject({ status: 'openable', hasPhoto: true });
+  expect(sealed).not.toHaveProperty('photo');
   expect(sealed).not.toHaveProperty('body');
   expect(
     (await store.exportData()).capsules.find((item) => item.id === id)?.body,
@@ -59,6 +61,7 @@ it('DBを開き直しても習慣・封印・時計が残り、リセットで�
   expect(await store.openCapsule(id)).toMatchObject({
     status: 'opened',
     body: '保存した本文',
+    photo: '/photos/photo-1.svg',
   });
   await store.reset();
   expect((await store.habits()).some((item) => item.id === habitId)).toBe(

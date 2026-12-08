@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import seed from './seed';
+import { isPhoto } from './photos';
 import { seasonTheme } from './seasons';
 import { backupCapsules, restoreCapsules } from './promise-backup';
 import { categories } from './types';
@@ -543,6 +544,7 @@ export function domain(db: Database, backupKey: Buffer) {
         promise,
         status: 'locked',
         undelivered: true,
+        hasPhoto: view.hasPhoto,
       };
     }
     if (db.currentUserId === recipient.id && view.status === 'sealed')
@@ -550,7 +552,7 @@ export function domain(db: Database, backupKey: Buffer) {
     return { ...view, promise };
   }
   function groupState(capsule: GroupCapsule, today: string): CapsuleState {
-    const { body, groupMembers, openDate, ...meta } = capsule;
+    const { body, photo, groupMembers, openDate, ...meta } = capsule;
     const start = openDate && addDays(openDate, -meta.groupDays);
     const end = openDate && openDate < today ? openDate : today;
     const missed: string[] = [];
@@ -589,10 +591,11 @@ export function domain(db: Database, backupKey: Buffer) {
     });
     const common = { ...meta, groupMembers: members };
     if (!openDate) return { ...common, openDate: null, status: 'forming' };
-    const dated = { ...common, openDate };
+    const dated = { ...common, openDate, hasPhoto: !!photo };
     if (meta.openedDate)
       return {
-        ...dated,
+        ...common,
+        openDate,
         status: 'opened',
         openedDate: meta.openedDate,
         body,
@@ -624,7 +627,7 @@ export function domain(db: Database, backupKey: Buffer) {
   }
   function capsuleState(capsule: Capsule): CapsuleState {
     if (capsule.kind === 'group') return groupState(capsule, state().today);
-    const { body, ...meta } = capsule;
+    const { body, photo, ...meta } = capsule;
     const today = state().today;
     const habit = byId(db.habits, meta.habitId);
     if (meta.openedDate) {
@@ -640,6 +643,7 @@ export function domain(db: Database, backupKey: Buffer) {
         openedDate: meta.openedDate,
         status: 'opened',
         body,
+        ...(photo && { photo }),
         history: records,
         openedStreak: records.filter((row) => row.checked).length,
       };
@@ -647,11 +651,12 @@ export function domain(db: Database, backupKey: Buffer) {
     if (meta.kind === 'milestone') {
       const { maxStreak } = habitViewAt(habit, habit.graduatedAt ?? today);
       if (maxStreak >= meta.milestoneTarget)
-        return { ...meta, status: 'openable' as const };
+        return { ...meta, status: 'openable' as const, hasPhoto: false };
       return {
         ...meta,
         status: 'sealed' as const,
         progressPeriods: maxStreak,
+        hasPhoto: false,
         conditions: [],
         remainingPeriods: meta.milestoneTarget - maxStreak,
       };
@@ -681,6 +686,7 @@ export function domain(db: Database, backupKey: Buffer) {
         ...meta,
         status: 'sealed' as const,
         conditions,
+        hasPhoto: !!photo,
         ...(!beforeDate && meta.kind === 'anniversary' && { onTrack: true }),
         remainingDays: beforeDate
           ? (Date.parse(meta.openDate) - Date.parse(today)) / DAY
@@ -696,10 +702,12 @@ export function domain(db: Database, backupKey: Buffer) {
           : 0,
       };
     }
-    if (!missed.length) return { ...meta, status: 'openable' as const };
+    if (!missed.length)
+      return { ...meta, status: 'openable' as const, hasPhoto: !!photo };
     return {
       ...meta,
       status: 'locked' as const,
+      hasPhoto: !!photo,
       missedCount: missed.length,
       rescuable:
         !habit.graduatedAt &&
@@ -1044,6 +1052,8 @@ export function domain(db: Database, backupKey: Buffer) {
   }
   function createGroupCapsule(input: Input) {
     const user = requireUser();
+    if (input.photo !== undefined)
+      fail(400, '共同カプセルには写真を添付できません。');
     const habit = ownHabit(input.habitId);
     const { memberIds, days } = input;
     if (typeof days !== 'number' || !choices[habit.frequency].includes(days))
@@ -1147,6 +1157,15 @@ export function domain(db: Database, backupKey: Buffer) {
     }: Pick<Capsule, 'recipientId' | 'replyToId' | 'extraConditions'> = {},
   ) {
     const anniversary = Object.hasOwn(input, 'openOnDate');
+    const { photo } = input;
+    if (
+      photo !== undefined &&
+      (!isPhoto(photo) ||
+        (input.kind !== undefined &&
+          input.kind !== 'letter' &&
+          input.kind !== 'anniversary'))
+    )
+      fail(400, '添付できる写真を選んでください。');
     if (anniversary === Object.hasOwn(input, 'openAfterDays'))
       fail(400, '開封までの期間か記念日のいずれか一方を指定してください。');
     if (input.authorType !== 'self' && input.authorType !== 'supporter')
@@ -1170,6 +1189,7 @@ export function domain(db: Database, backupKey: Buffer) {
     const capsule: Capsule = {
       id: randomUUID(),
       kind: anniversary ? 'anniversary' : 'letter',
+      ...(photo && { photo }),
       ...(recipientId && { recipientId }),
       ...(replyToId && { replyToId }),
       ...(extraConditions?.length && { extraConditions }),
@@ -2041,6 +2061,9 @@ export function domain(db: Database, backupKey: Buffer) {
               habits.find((habit) => habit.id === item.habitId)?.ownerId !==
                 item.recipientId)) &&
           typeof item.body === 'string' &&
+          (item.photo === undefined ||
+            ((item.kind === 'letter' || item.kind === 'anniversary') &&
+              isPhoto(item.photo))) &&
           typeof item.title === 'string' &&
           typeof item.authorName === 'string' &&
           (item.extraConditions === undefined ||

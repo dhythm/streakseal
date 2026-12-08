@@ -29,7 +29,15 @@ it('未達の記念日は題名も本文も漏らさず、未達・救済の遷�
   const tomorrow = new Date(Date.parse((await store.state()).today) + 86400000)
     .toISOString()
     .slice(0, 10);
-  const { id } = await store.createCapsule({ ...letter, openOnDate: tomorrow });
+  const photo = '/photos/photo-2.svg';
+  const sealed = await store.createCapsule({
+    ...letter,
+    openOnDate: tomorrow,
+    photo,
+  });
+  const { id } = sealed;
+  expect(sealed).toMatchObject({ status: 'sealed', hasPhoto: true });
+  expect(sealed).not.toHaveProperty('photo');
   const backup = await store.exportData();
   await store.reset();
   await store.importData(backup);
@@ -42,11 +50,13 @@ it('未達の記念日は題名も本文も漏らさず、未達・救済の遷�
   expect(view).toMatchObject({
     status: 'locked',
     undelivered: true,
+    hasPhoto: true,
     openDate: tomorrow,
     promise: { fromUserName: '自分', toUserName: 'あおい' },
   });
   expect(view).not.toHaveProperty('title');
   expect(view).not.toHaveProperty('body');
+  expect(view).not.toHaveProperty('photo');
   expect((await inbox()).items).toMatchObject([
     { type: 'promise', text: expect.stringContaining('届きませんでした') },
   ]);
@@ -76,5 +86,6 @@ it('未達の記念日は題名も本文も漏らさず、未達・救済の遷�
   expect(await withActor('aoi', () => store.openCapsule(id))).toMatchObject({
     status: 'opened',
     body: letter.body,
+    photo,
   });
 });

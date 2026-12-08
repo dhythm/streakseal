@@ -150,6 +150,7 @@ interface GroupFields {
   groupDays: number;
 }
 interface CapsuleMeta extends Partial<GroupFields> {
+  photo?: string;
   extraConditions?: ExtraCondition[];
   graduationRecord?: GraduationRecord;
   replyToId?: string;
@@ -294,7 +295,10 @@ export type HabitView = Pick<
     }[];
   };
 export type GroupCapsule = Extract<Capsule, { kind: 'group' }>;
-type GroupMeta = Omit<GroupCapsule, 'body' | 'groupMembers' | 'openDate'> & {
+type GroupMeta = Omit<
+  GroupCapsule,
+  'body' | 'photo' | 'groupMembers' | 'openDate'
+> & {
   groupMembers: (GroupCapsule['groupMembers'][number] & {
     name: string;
     habitName: string | null;
@@ -302,24 +306,29 @@ type GroupMeta = Omit<GroupCapsule, 'body' | 'groupMembers' | 'openDate'> & {
   })[];
 };
 type DatedMeta =
-  | Omit<Extract<Capsule, { openDate: string }>, 'body'>
+  | Omit<Extract<Capsule, { openDate: string }>, 'body' | 'photo'>
   | (GroupMeta & { openDate: string });
-type MilestoneMeta = Omit<Extract<Capsule, { kind: 'milestone' }>, 'body'>;
+type MilestoneMeta = Omit<
+  Extract<Capsule, { kind: 'milestone' }>,
+  'body' | 'photo'
+>;
 export type CapsuleState =
   | (GroupMeta & { openDate: null; status: 'forming' })
   | ((DatedMeta | MilestoneMeta) &
       (
         | {
             status: 'opened';
+            photo?: string;
             openedDate: string;
             body: string;
             history: HistoryEntry[];
             openedStreak: number;
           }
-        | { status: 'openable' }
+        | { status: 'openable'; hasPhoto: boolean }
       ))
   | (MilestoneMeta & {
       status: 'sealed';
+      hasPhoto: boolean;
       progressPeriods: number;
       conditions: ConditionProgress[];
       remainingPeriods: number;
@@ -328,6 +337,7 @@ export type CapsuleState =
       (
         | {
             status: 'sealed';
+            hasPhoto: boolean;
             remainingDays: number;
             conditions: ConditionProgress[];
             remainingPeriods: number;
@@ -335,6 +345,7 @@ export type CapsuleState =
           }
         | {
             status: 'locked';
+            hasPhoto: boolean;
             missedCount: number;
             rescuable: boolean;
             firstMissedDate: string;
@@ -352,6 +363,7 @@ export type CapsuleView =
       status: 'locked';
       promise: PromiseParties;
       undelivered: true;
+      hasPhoto: boolean;
       title?: never;
       replyToId?: never;
     });

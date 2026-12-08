@@ -99,6 +99,7 @@ async function load(tx: Transaction): Promise<Database> {
       createdDate,
       openedDate,
       ...(authorType !== null && { authorType }),
+      ...(row.photo !== null && { photo: row.photo }),
       ...(row.extraConditions !== null && {
         extraConditions: row.extraConditions,
       }),

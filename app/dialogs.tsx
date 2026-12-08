@@ -1,5 +1,7 @@
 import type { ExtraCondition, HabitView, User } from '../lib/types';
 import { categories } from '../lib/types';
+import { photos } from '../lib/photos';
+import Image from 'next/image';
 import { seasonTheme } from '../lib/seasons';
 import { conditionLabels, weekdayOptions } from './labels';
 import type { Action, Preview } from './ui-types';
@@ -103,6 +105,7 @@ export function Dialogs({
     if (Object.hasOwn(data, 'openAfterDays'))
       data.openAfterDays = Number(data.openAfterDays);
     if (data.recipientId === '') delete data.recipientId;
+    if (data.photo === '') delete data.photo;
     if (form.id === 'capsuleForm' && group) {
       data.kind = 'group';
       data.days = data.openAfterDays;
@@ -493,6 +496,23 @@ export function Dialogs({
             本文
             <textarea name="body" rows={4} required />
           </label>
+          {!group && (
+            <fieldset className="visibility-options photo-options">
+              <legend>写真を添付（モック）</legend>
+              <label>
+                <input type="radio" name="photo" value="" defaultChecked />
+                添付しない
+              </label>
+              {photos.map(({ path, label }) => (
+                <label key={path}>
+                  <Image src={path} alt="" width={72} height={45} />
+                  <span>
+                    <input type="radio" name="photo" value={path} /> {label}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
           <label hidden={group}>
             開封の条件
             <select

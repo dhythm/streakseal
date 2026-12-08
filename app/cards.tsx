@@ -1,4 +1,6 @@
 import { useRef } from 'react';
+import Image from 'next/image';
+import { photos } from '../lib/photos';
 import type {
   CapsuleView,
   ConditionProgress,
@@ -417,6 +419,7 @@ export function FeaturedCapsule({
         </span>
       </p>
       <h2 className="featured-title">{item.title}</h2>
+      {item.hasPhoto && <p className="detail">写真つき</p>}
       <Frost lines={frostLines(item)} density={openable ? 'thin' : 'sealed'} />
       {openable ? (
         <div className="featured-foot">
@@ -448,6 +451,28 @@ export function FeaturedCapsule({
   );
 }
 
+function OpenedLetter({
+  item,
+}: {
+  item: Extract<CapsuleView, { status: 'opened' }>;
+}) {
+  const photo = photos.find(({ path }) => path === item.photo);
+  return (
+    <>
+      <p className="letter">{item.body}</p>
+      {photo && (
+        <Image
+          className="attached-photo"
+          src={photo.path}
+          alt={`${photo.label}の写真（モック）`}
+          width={240}
+          height={150}
+        />
+      )}
+    </>
+  );
+}
+
 export function MemoryCard({
   item,
   habit,
@@ -469,7 +494,7 @@ export function MemoryCard({
         <span>{capsuleLabels[item.kind]}</span>
       </p>
       <h3>{item.title}</h3>
-      <p className="letter">{item.body}</p>
+      <OpenedLetter item={item} />
       <p className="memory-streak">
         {item.graduationRecord
           ? graduationStats(item.graduationRecord)
@@ -506,6 +531,7 @@ export function CapsuleCard({
       <article className="capsule is-locked">
         <p className="capsule-meta">届いたカプセル</p>
         <h3>届きませんでした</h3>
+        {item.hasPhoto && <p className="detail">写真つき</p>}
         <p className="from">{item.promise.fromUserName}さんから</p>
         <p className="capsule-date">開封予定日：{dateLabel(item.openDate)}</p>
       </article>
@@ -631,7 +657,7 @@ export function CapsuleCard({
   else if (item.status === 'opened')
     body = (
       <>
-        <p className="letter">{item.body}</p>
+        <OpenedLetter item={item} />
         {item.graduationRecord && (
           <p className="memory-streak">
             {graduationStats(item.graduationRecord)}
@@ -694,6 +720,9 @@ export function CapsuleCard({
           : `${item.authorName}から`}
       </p>
       <div className="capsule-body">{body}</div>
+      {'hasPhoto' in item && item.hasPhoto && (
+        <p className="detail">写真つき</p>
+      )}
       {children}
       {item.status === 'forming' && (
         <p className="capsule-date">
