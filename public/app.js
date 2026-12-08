@@ -39,19 +39,25 @@ function habitCard(habit) {
   const [freq, unit, current] = frequency[habit.frequency];
   const [symbol, theme] = ({run:['run','mint'], english:['book','blue'], early:['sun','peach']})[habit.id] || ['leaf','mint'];
   const active = habit.status === 'active';
-  return `<article class="panel habit"><div class="cardtop"><span class="iconbox ${theme}">${icon(symbol)}</span><span class="freq">${freq}</span></div><h3>${escapeHtml(habit.name)}</h3><div class="streak"><span class="status ${active?'green':'gray'}"><i></i>${active?'継続中':'継続終了'}</span><span>${active?`継続 <b>${habit.currentStreak}</b> ${unit}`:`${dateLabel(habit.brokePeriod)}に途切れた`}</span></div><button class="checkin" data-check="${habit.id}" ${habit.checkedCurrentPeriod?'disabled':''}>${icon('check')}${habit.checkedCurrentPeriod?'済み':current+'やった'}</button>${freezePanel(habit)}</article>`;
+  const next = habit.nextMilestone;
+  const progress = next ? `次の節目 ${next.target}${unit}まで あと${next.remaining}周期（自己ベスト${habit.maxStreak}周期）<progress aria-label="次の節目までの進捗" value="${habit.maxStreak}" max="${next.target}"></progress>` : '全ての節目を達成済み';
+  return `<article class="panel habit"><div class="cardtop"><span class="iconbox ${theme}">${icon(symbol)}</span><span class="freq">${freq}</span></div><h3>${escapeHtml(habit.name)}</h3><div class="streak"><span class="status ${active?'green':'gray'}"><i></i>${active?'継続中':'継続終了'}</span><span>${active?`継続 <b>${habit.currentStreak}</b> ${unit}`:`${dateLabel(habit.brokePeriod)}に途切れた`}</span></div><div class="milestone-progress">${progress}</div><button class="checkin" data-check="${habit.id}" ${habit.checkedCurrentPeriod?'disabled':''}>${icon('check')}${habit.checkedCurrentPeriod?'済み':current+'やった'}</button>${freezePanel(habit)}</article>`;
 }
 function capsuleCard(item) {
   const habit = habits.find(row => row.id === item.habitId);
   const unit = frequency[habit.frequency][1];
+  const milestone = item.kind === 'milestone';
   const [label, tone] = {sealed:['封印中','purple'],openable:['開封できます','green'],opened:['開封済み','green'],locked:['未開封のまま封印','gray']}[item.status];
   let details;
-  if (item.status === 'sealed') details = `<strong class="countdown">あと${item.remainingDays}日</strong><span>（${item.remainingPeriods}周期）で開封</span>`;
+  if (item.status === 'sealed') details = milestone
+    ? `${item.milestoneTarget}周期続くと開きます（現在${item.progressPeriods}周期／あと${item.remainingPeriods}周期）`
+    : `<strong class="countdown">あと${item.remainingDays}日</strong><span>（${item.remainingPeriods}周期）で開封</span>`;
   if (item.status === 'openable') details = `<button class="primary" data-open="${item.id}">カプセルを開封</button>`;
   if (item.status === 'locked') details = `<b>あと${item.missedCount}${unit}続けていれば…</b><p>${dateLabel(item.firstMissedDate)}の周期に途切れていなければ、${dateLabel(item.openDate)}に開けられました。</p>`;
   if (item.status === 'locked' && item.rescuable) details += '<p class="freeze-hint">この習慣のお休み券でカバーすれば、開封できるようになります。</p>';
   if (item.status === 'opened') details = `<p class="letter">${escapeHtml(item.body)}</p><details><summary>チェックイン履歴 · ${item.history.length}周期</summary>${item.history.map(row=>`<span class="record">${row.periodKey} ${row.viaFreeze?'❄ お休み券':row.checked?'✓':'−'}</span>`).join('')}</details>`;
-  return `<article class="panel capsule ${item.status}"><div class="cardtop"><span class="status ${tone}">${icon(item.status==='sealed'||item.status==='locked'?'lock':'mail')}${label}</span><span class="habit-tag">${escapeHtml(habit.name)}</span></div><h3>${escapeHtml(item.title)}</h3><div class="sender">${icon('mail')} ${escapeHtml(item.authorName)}から</div><div class="capsulefoot"><div>${icon('calendar')} 開封予定日：${dateLabel(item.openDate)}</div><div>${details}</div></div></article>`;
+  const schedule = milestone ? '' : `<div>${icon('calendar')} 開封予定日：${dateLabel(item.openDate)}</div>`;
+  return `<article class="panel capsule ${item.status}"><div class="cardtop"><span class="status ${tone}">${icon(item.status==='sealed'||item.status==='locked'?'lock':'mail')}${label}</span>${milestone ? '<span class="freq">節目</span>' : ''}<span class="habit-tag">${escapeHtml(habit.name)}</span></div><h3>${escapeHtml(item.title)}</h3><div class="sender">${icon('mail')} ${escapeHtml(item.authorName)}から</div><div class="capsulefoot">${schedule}<div>${details}</div></div></article>`;
 }
 const form = select('#capsuleForm');
 function periods() {
