@@ -89,7 +89,14 @@ export default function Profile({ initial }: { initial: UserProfile }) {
         {habits.length ? (
           <div className="challenge-grid">
             {habits.map((item) => (
-              <Challenge key={item.habitId} item={item} />
+              <Challenge
+                key={item.habitId}
+                item={item}
+                action={
+                  me && current && !profile.isCurrent ? action : undefined
+                }
+                showFollow={false}
+              />
             ))}
           </div>
         ) : (

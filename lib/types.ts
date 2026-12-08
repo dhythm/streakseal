@@ -32,6 +32,12 @@ export interface Cheer {
   habitId: string;
   fromUserId: string;
   date: string;
+  comment?: string;
+}
+interface LatestCheerComment {
+  fromUserName: string;
+  comment: string;
+  date: string;
 }
 export interface AppNotification {
   id: string;
@@ -68,6 +74,7 @@ export interface DiscoverItem {
   maxStreak: number;
   checkedCurrentPeriod: boolean;
   cheerCount: number;
+  latestCheerComment?: LatestCheerComment;
   cheeredByMe: boolean;
   followedByMe: boolean;
 }
@@ -92,6 +99,7 @@ export interface FeedItem {
   habitId: string;
   habitName: string;
   text: string;
+  comment?: string;
 }
 export interface FeedData {
   following: UserSummary[];
@@ -199,6 +207,7 @@ export type HabitView = Pick<
 > &
   HabitStatus & {
     cheerCount: number;
+    latestCheerComment?: LatestCheerComment;
     archived: boolean;
     currentStreak: number;
     maxStreak: number;

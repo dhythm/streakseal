@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 import {
   categories,
   type DiscoverItem,
@@ -48,10 +48,13 @@ export function FollowButton({
 export function Challenge({
   item,
   action,
+  showFollow = true,
 }: {
   item: DiscoverItem;
   action?: Action;
+  showFollow?: boolean;
 }) {
+  const [comment, setComment] = useState('');
   const [freq, unit, period] = frequency[item.frequency];
   const active = item.status === 'active';
   return (
@@ -76,22 +79,50 @@ export function Challenge({
         {period}は{item.checkedCurrentPeriod ? 'チェック済み' : '未チェック'} ・
         応援 {item.cheerCount}
       </p>
+      {item.latestCheerComment && (
+        <p className="detail cheer-comment">
+          {item.latestCheerComment.fromUserName}さん：
+          {item.latestCheerComment.comment}
+        </p>
+      )}
       {action && (
         <div className="challenge-actions platform-actions">
-          <button
-            className="ink"
-            disabled={item.cheeredByMe}
-            onClick={() =>
-              action(`habits/${item.habitId}/cheer`, {}, '応援しました')
-            }
+          <form
+            className="cheer-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void action(
+                `habits/${item.habitId}/cheer`,
+                { comment: comment.trim() || undefined },
+                item.cheeredByMe ? 'コメントを更新しました' : '応援しました',
+                () => setComment(''),
+              );
+            }}
           >
-            {item.cheeredByMe ? '応援しました' : '応援する'}
-          </button>
-          <FollowButton
-            id={item.owner.id}
-            followed={item.followedByMe}
-            action={action}
-          />
+            <input
+              aria-label={`${item.name}への一言コメント（100文字以内）`}
+              placeholder="一言コメント（任意）"
+              value={comment}
+              onChange={(event) => setComment(event.target.value)}
+            />
+            <button
+              className={item.cheeredByMe ? 'quiet' : 'ink'}
+              disabled={item.cheeredByMe && !comment.trim()}
+            >
+              {item.cheeredByMe
+                ? comment.trim()
+                  ? 'コメントを更新'
+                  : '応援済み'
+                : '応援する'}
+            </button>
+          </form>
+          {showFollow && (
+            <FollowButton
+              id={item.owner.id}
+              followed={item.followedByMe}
+              action={action}
+            />
+          )}
         </div>
       )}
     </article>
@@ -186,6 +217,9 @@ function FeedEntry({ item }: { item: FeedItem }) {
           さんの挑戦
         </small>
         <p>{item.text}</p>
+        {item.type === 'cheered' && item.comment && (
+          <p className="cheer-comment">{item.comment}</p>
+        )}
       </div>
     </li>
   );

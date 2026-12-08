@@ -15,8 +15,7 @@ export function POST(
   return handle(() =>
     withRequestUser(request, async () => {
       const { id } = await params;
-      await readJson(request, { allowEmpty: true });
-      return store.cheer(id);
+      return store.cheer(id, await readJson(request, { allowEmpty: true }));
     }),
   );
 }

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { afterEach, expect, it, vi } from 'vitest';
 import { closeDatabase } from '../database';
+import { withActor } from '../auth';
 import store from '../store';
 
 let directory: string | undefined;
@@ -81,6 +82,8 @@ it('旧DBの習慣と時計を保持し、ユーザーと新しい列を補う',
     await legacy.exec(`
       CREATE TABLE habits (id text PRIMARY KEY, position integer NOT NULL, name text NOT NULL, frequency text NOT NULL, "createdDate" text NOT NULL, archived boolean, "freezeGrantStreaks" jsonb NOT NULL);
       INSERT INTO habits VALUES ('legacy', 0, '旧習慣', 'monthly', CURRENT_DATE::text, NULL, '[]');
+      CREATE TABLE cheers ("habitId" text NOT NULL REFERENCES habits, "fromUserId" text NOT NULL, date text NOT NULL, PRIMARY KEY ("habitId", "fromUserId"));
+      INSERT INTO cheers VALUES ('legacy', 'aoi', '2025-01-01');
       CREATE TABLE app_state (key text PRIMARY KEY, value jsonb NOT NULL);
       INSERT INTO app_state VALUES ('dayOffset', '1'), ('settledDate', to_jsonb(CURRENT_DATE::text));
       CREATE TABLE wallet (id integer PRIMARY KEY, spins bigint NOT NULL, "freeze" bigint NOT NULL, advance bigint NOT NULL, hint bigint NOT NULL);
@@ -98,7 +101,7 @@ it('旧DBの習慣と時計を保持し、ユーザーと新しい列を補う',
     ],
     wallet: { spins: 3 },
     follows: [],
-    cheers: [],
+    cheers: [{ habitId: 'legacy', fromUserId: 'aoi', date: '2025-01-01' }],
   });
   expect(backup.users.map((user) => user.id)).toEqual([
     'me',
@@ -107,9 +110,21 @@ it('旧DBの習慣と時計を保持し、ユーザーと新しい列を補う',
     'aoi',
     'sora',
   ]);
+  await withActor('aoi', () =>
+    store.cheer('legacy', { comment: '応援しています' }),
+  );
   await store.setHabitVisibility('legacy', 'private');
   await closeDatabase();
   expect(await store.habits()).toMatchObject([
-    { id: 'legacy', visibility: 'private' },
+    {
+      id: 'legacy',
+      visibility: 'private',
+      cheerCount: 1,
+      latestCheerComment: {
+        fromUserName: 'あおい',
+        comment: '応援しています',
+        date: '2025-01-01',
+      },
+    },
   ]);
 });

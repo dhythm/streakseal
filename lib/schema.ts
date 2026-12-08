@@ -77,7 +77,13 @@ const habitId = () =>
     .references(() => habits.id);
 export const cheers = pgTable(
   'cheers',
-  { habitId: habitId(), fromUserId: text().notNull(), date: text().notNull() },
+  {
+    habitId: habitId(),
+    fromUserId: text().notNull(),
+    date: text().notNull(),
+    comment: text(),
+    position: position(),
+  },
   (table) => [primaryKey({ columns: [table.habitId, table.fromUserId] })],
 );
 export const checkins = pgTable(
@@ -153,6 +159,7 @@ export const ddl = [
   sql`CREATE TABLE IF NOT EXISTS sessions (token text PRIMARY KEY, position integer NOT NULL, "userId" text NOT NULL, "expiresAt" text NOT NULL, "createdAt" text NOT NULL)`,
   sql`CREATE TABLE IF NOT EXISTS follows ("followerId" text NOT NULL, "followeeId" text NOT NULL, PRIMARY KEY ("followerId", "followeeId"))`,
   sql`CREATE TABLE IF NOT EXISTS cheers ("habitId" text NOT NULL REFERENCES habits DEFERRABLE INITIALLY DEFERRED, "fromUserId" text NOT NULL, date text NOT NULL, PRIMARY KEY ("habitId", "fromUserId"))`,
+  sql`ALTER TABLE cheers ADD COLUMN IF NOT EXISTS comment text, ADD COLUMN IF NOT EXISTS position integer NOT NULL DEFAULT 0`,
   sql`CREATE TABLE IF NOT EXISTS checkins ("habitId" text NOT NULL REFERENCES habits DEFERRABLE INITIALLY DEFERRED, "periodKey" text NOT NULL, checked boolean NOT NULL, "viaFreeze" boolean NOT NULL, "viaAdvance" boolean NOT NULL, PRIMARY KEY ("habitId", "periodKey"))`,
   sql`CREATE TABLE IF NOT EXISTS capsules (id text PRIMARY KEY, "habitId" text NOT NULL REFERENCES habits DEFERRABLE INITIALLY DEFERRED, position integer NOT NULL, kind text NOT NULL, title text NOT NULL, body text NOT NULL, "createdDate" text NOT NULL, "openDate" text, "openedDate" text, "milestoneTarget" bigint, "authorType" text, "authorName" text NOT NULL, "hintRevealed" boolean, "targetDate" text, "onTrack" boolean)`,
   sql`CREATE TABLE IF NOT EXISTS wallet (id integer PRIMARY KEY CHECK (id = 1), spins bigint NOT NULL, "freeze" bigint NOT NULL, advance bigint NOT NULL, hint bigint NOT NULL)`,

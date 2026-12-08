@@ -185,10 +185,21 @@ async function load(tx: Transaction): Promise<Database> {
       .select()
       .from(schema.follows)
       .orderBy(schema.follows.followerId, schema.follows.followeeId),
-    cheers: await tx
-      .select()
-      .from(schema.cheers)
-      .orderBy(schema.cheers.habitId, schema.cheers.fromUserId),
+    cheers: (
+      await tx
+        .select()
+        .from(schema.cheers)
+        .orderBy(
+          schema.cheers.position,
+          schema.cheers.habitId,
+          schema.cheers.fromUserId,
+        )
+    ).map(({ habitId, fromUserId, date, comment }) => ({
+      habitId,
+      fromUserId,
+      date,
+      ...(comment !== null && { comment }),
+    })),
     dayOffset: state.dayOffset,
     settledDate: state.settledDate,
     habits,
@@ -214,7 +225,7 @@ function rows(data: Database) {
     accounts: ordered(data.accounts),
     sessions: ordered(data.sessions),
     follows: data.follows,
-    cheers: data.cheers,
+    cheers: ordered(data.cheers),
     notifications: newestFirst(data.notifications),
     capsules: ordered(data.capsules),
     supportRequests: newestFirst(data.supportRequests),

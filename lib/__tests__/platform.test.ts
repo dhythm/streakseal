@@ -65,6 +65,9 @@ it('応援は冪等で、発見と所有者の習慣一覧に同じ件数が表�
   expect(await store.cheer('aoi-piano')).toEqual(expected);
   expect(await store.cheer('aoi-piano')).toEqual(expected);
   expect(await store.discover({ q: 'ピアノ' })).toMatchObject([expected]);
+  expect(
+    (await store.discover({ q: 'ピアノ' }))[0].latestCheerComment,
+  ).toBeUndefined();
   await expect(store.cheer('run')).rejects.toMatchObject({ status: 400 });
   await expect(store.cheer('sora-weight')).rejects.toMatchObject({
     status: 400,
@@ -72,6 +75,54 @@ it('応援は冪等で、発見と所有者の習慣一覧に同じ件数が表�
   expect(await withActor('aoi', store.habits)).toContainEqual(
     expect.objectContaining({ id: 'aoi-piano', cheerCount: 2 }),
   );
+});
+
+it('最新の応援コメントを発見・プロフィール・ホームに表示し、更新しても件数と通知は増えない', async () => {
+  const id = 'aoi-piano';
+  await store.follow('aoi');
+  await store.cheer(id, { comment: '  続けてね  ' });
+  expect((await store.discover({ q: 'ピアノ' }))[0].latestCheerComment).toEqual(
+    {
+      fromUserName: '自分',
+      comment: '続けてね',
+      date: (await store.state()).today,
+    },
+  );
+  await withActor('sora', () =>
+    store.cheer(id, { comment: '楽しみにしています' }),
+  );
+  expect(
+    (await store.discover({ q: 'ピアノ' }))[0].latestCheerComment?.comment,
+  ).toBe('楽しみにしています');
+  await store.cheer(id, { comment: '  練習おつかれさま  ' });
+  await store.cheer(id);
+  await withActor('kenji', () => store.cheer(id, { comment: '   ' }));
+  const latest = {
+    fromUserName: '自分',
+    comment: '練習おつかれさま',
+    date: (await store.state()).today,
+  };
+  const views = [
+    (await store.discover({ q: 'ピアノ' }))[0],
+    (await store.userProfile('aoi')).habits.find(
+      (habit) => habit.habitId === id,
+    ),
+    (await withActor('aoi', store.habits)).find((habit) => habit.id === id),
+  ];
+  for (const view of views)
+    expect(view).toMatchObject({ cheerCount: 3, latestCheerComment: latest });
+  const events = (await store.feed()).items.filter(
+    (item) => item.habitId === id && item.type === 'cheered',
+  );
+  expect(events.map((item) => item.comment)).toEqual(
+    expect.arrayContaining([latest.comment, '楽しみにしています', undefined]),
+  );
+  const notices = (await withActor('aoi', store.notifications)).items.filter(
+    (item) => item.type === 'cheer' && item.text.startsWith('自分さん'),
+  );
+  expect(notices.map((item) => item.text)).toEqual([
+    '自分さんが「ピアノの練習」を応援しました',
+  ]);
 });
 
 it('フィードはフォロー中の公開習慣の開始・開封・応援を日付降順で返す', async () => {

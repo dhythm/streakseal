@@ -405,6 +405,9 @@ form > .primary { width: 100%; margin-top: 18px; padding-block: 13px; }
 .platform-badge { display: inline-flex; align-items: center; padding: 0 8px; border: 1px solid var(--frost-deep); border-radius: var(--r-pill); }
 .platform-actions { flex-wrap: wrap; }
 .challenge-actions { display: flex; gap: 8px; margin-top: 8px; }
+.cheer-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; max-width: 100%; }
+.cheer-form input { width: 12em; max-width: 100%; padding: 5px 8px; font-size: var(--t-s); }
+.cheer-comment { overflow-wrap: anywhere; }
 .feed-list { list-style: none; padding: 0; margin-top: 14px; }
 .feed-list li { display: flex; align-items: baseline; gap: 16px; padding-block: 12px; border-top: 1px solid var(--frost-deep); overflow-wrap: anywhere; }
 .feed-list time { flex: none; font-size: var(--t-xs); color: var(--slate); }

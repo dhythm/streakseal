@@ -116,6 +116,12 @@ export function HabitCard({
               {active ? '継続中' : `${dateLabel(habit.brokePeriod)}に途切れた`}
             </span>
           </p>
+          {habit.latestCheerComment && (
+            <p className="detail cheer-comment">
+              {habit.latestCheerComment.fromUserName}さん：
+              {habit.latestCheerComment.comment}
+            </p>
+          )}
         </div>
       </div>
       <div

@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, expect, it } from 'vitest';
 import { POST as createHabit } from '../../app/api/habits/route';
 import { POST as checkin } from '../../app/api/habits/[id]/checkin/route';
+import { POST as cheer } from '../../app/api/habits/[id]/cheer/route';
 import {
   GET as capsules,
   POST as createCapsule,
@@ -45,6 +46,20 @@ beforeEach(async () => {
 });
 const post = (body: string) =>
   new Request(url, { method: 'POST', body, headers: { Cookie: cookie } });
+
+it('応援APIは空ボディと100文字のコメントを受理し、不正な更新は保存しない', async () => {
+  const params = { params: Promise.resolve({ id: 'aoi-piano' }) };
+  const send = (comment: unknown) =>
+    cheer(post(JSON.stringify({ comment })), params);
+  expect((await cheer(post(''), params)).status).toBe(200);
+  const limit = '応'.repeat(100);
+  expect((await send(` ${limit} `)).status).toBe(200);
+  expect((await send(`${limit}援`)).status).toBe(400);
+  expect((await send(123)).status).toBe(400);
+  expect(
+    (await store.discover({ q: 'ピアノ' }))[0].latestCheerComment?.comment,
+  ).toBe(limit);
+});
 
 it('公開プロフィールAPIはセッションがなくても閲覧でき、封印中の本文を返さない', async () => {
   const params = { params: Promise.resolve({ id: 'me' }) };

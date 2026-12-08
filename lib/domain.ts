@@ -215,6 +215,17 @@ export function domain(db: Database) {
   }
   const cheerCount = (id: string) =>
     db.cheers.filter((cheer) => cheer.habitId === id).length;
+  function latestCheerComment(id: string) {
+    const latest = db.cheers.findLast(
+      (row) => row.habitId === id && row.comment,
+    );
+    if (latest?.comment)
+      return {
+        fromUserName: byId(db.users, latest.fromUserId).name,
+        comment: latest.comment,
+        date: latest.date,
+      };
+  }
   function gachaHistory(): DashboardData['history'] {
     requireUser();
     return db.gachaLog.slice(0, 20);
@@ -327,6 +338,7 @@ export function domain(db: Database) {
       visibility: habit.visibility,
       category: habit.category,
       cheerCount: cheerCount(habit.id),
+      latestCheerComment: latestCheerComment(habit.id),
     };
   }
   function habitViewAt(
@@ -783,8 +795,8 @@ export function domain(db: Database) {
     db.follows.some(
       (row) => row.followeeId === id && row.followerId === db.currentUserId,
     );
-  const cheeredByMe = (id: string) =>
-    db.cheers.some(
+  const myCheer = (id: string) =>
+    db.cheers.find(
       (row) => row.habitId === id && row.fromUserId === db.currentUserId,
     );
   function userSummary(user: User): UserSummary {
@@ -880,7 +892,8 @@ export function domain(db: Database) {
       maxStreak,
       checkedCurrentPeriod,
       cheerCount: cheerCount(habit.id),
-      cheeredByMe: cheeredByMe(habit.id),
+      cheeredByMe: !!myCheer(habit.id),
+      latestCheerComment: latestCheerComment(habit.id),
       followedByMe: followedByMe(id),
     };
   }
@@ -955,19 +968,29 @@ export function domain(db: Database) {
           first.name.localeCompare(second.name, 'ja'),
       );
   }
-  function cheer(habitId: string) {
+  function cheer(habitId: string, { comment }: Input = {}) {
     const actor = requireUser();
     const habit = byId(db.habits, habitId);
     if (habit.ownerId === db.currentUserId)
       fail(400, '自分の挑戦には応援できません。');
     if (habit.visibility !== 'public')
       fail(400, '公開中の挑戦にだけ応援できます。');
-    if (!cheeredByMe(habitId)) {
+    if (comment !== undefined && typeof comment !== 'string')
+      fail(400, 'コメントは文字列で指定してください。');
+    const trimmed = comment?.trim();
+    if (trimmed && [...trimmed].length > 100)
+      fail(400, 'コメントは100文字以内で入力してください。');
+    const existing = myCheer(habitId);
+    if (!existing || (trimmed && trimmed !== existing.comment)) {
+      if (existing) db.cheers.splice(db.cheers.indexOf(existing), 1);
       db.cheers.push({
         habitId,
-        fromUserId: db.currentUserId,
-        date: state().today,
+        fromUserId: actor.id,
+        date: existing?.date ?? state().today,
+        ...(trimmed && { comment: trimmed }),
       });
+    }
+    if (!existing) {
       notify(
         habit.ownerId,
         'cheer',
@@ -1000,11 +1023,17 @@ export function domain(db: Database) {
     for (const habit of db.habits) {
       const owner = following.find((user) => user.id === habit.ownerId);
       if (!owner || !published(habit)) continue;
-      const event = (date: string, type: FeedItem['type'], text: string) =>
+      const event = (
+        date: string,
+        type: FeedItem['type'],
+        text: string,
+        comment?: string,
+      ) =>
         items.push({
           date,
           type,
           text,
+          ...(comment && { comment }),
           habitId: habit.id,
           habitName: habit.name,
           userId: owner.id,
@@ -1024,6 +1053,7 @@ export function domain(db: Database) {
             cheer.date,
             'cheered',
             `${byId(db.users, cheer.fromUserId).name}さんが「${habit.name}」を応援しました`,
+            cheer.comment,
           );
     }
     return {
@@ -1195,6 +1225,11 @@ export function domain(db: Database) {
           typeof row.habitId === 'string' &&
           ids.has(row.habitId) &&
           knownUser(row.fromUserId) &&
+          (row.comment === undefined ||
+            (typeof row.comment === 'string' &&
+              !!row.comment &&
+              row.comment === row.comment.trim() &&
+              [...row.comment].length <= 100)) &&
           date(row.date),
       ) ||
       new Set(cheers.map((row) => `${row.habitId}:${row.fromUserId}`)).size !==
