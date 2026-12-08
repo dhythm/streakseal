@@ -53,6 +53,7 @@ async function load(tx: Transaction): Promise<Database> {
     Object.fromEntries(habits.map(({ id }) => [id, new Set<string>()]));
   const checkins = records(),
     freezes = records(),
+    repairs = records(),
     prechecks = records();
   for (const row of await tx
     .select()
@@ -60,6 +61,7 @@ async function load(tx: Transaction): Promise<Database> {
     .orderBy(schema.checkins.periodKey)) {
     if (row.checked) checkins[row.habitId].add(row.periodKey);
     if (row.viaFreeze) freezes[row.habitId].add(row.periodKey);
+    if (row.viaRepair) repairs[row.habitId].add(row.periodKey);
     if (row.viaAdvance) prechecks[row.habitId].add(row.periodKey);
   }
   const capsules = (
@@ -103,6 +105,9 @@ async function load(tx: Transaction): Promise<Database> {
           openDate: row.openDate!,
           ...(targetDate !== null && { targetDate }),
           ...(onTrack !== null && { onTrack }),
+          ...(row.repairLockedPeriod !== null && {
+            repairLockedPeriod: row.repairLockedPeriod,
+          }),
         };
   });
   const [{ spins, freeze, advance, hint }] = await tx
@@ -208,6 +213,7 @@ async function load(tx: Transaction): Promise<Database> {
     capsules,
     checkins,
     freezes,
+    repairs,
     prechecks,
     wallet: { spins, freeze, advance, hint },
     ticketLog,
@@ -236,6 +242,7 @@ function rows(data: Database) {
         ...new Set([
           ...data.checkins[habitId],
           ...data.freezes[habitId],
+          ...data.repairs[habitId],
           ...data.prechecks[habitId],
         ]),
       ].map((periodKey) => ({
@@ -243,6 +250,7 @@ function rows(data: Database) {
         periodKey,
         checked: data.checkins[habitId].has(periodKey),
         viaFreeze: data.freezes[habitId].has(periodKey),
+        viaRepair: data.repairs[habitId].has(periodKey),
         viaAdvance: data.prechecks[habitId].has(periodKey),
       })),
     ),

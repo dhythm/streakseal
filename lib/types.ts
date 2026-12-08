@@ -138,6 +138,7 @@ export type Capsule = CapsuleMeta &
         openDate: string;
         targetDate?: string;
         onTrack?: boolean;
+        repairLockedPeriod?: string;
       }
   );
 export type LimitedTicket = 'freeze' | 'advance' | 'hint';
@@ -181,9 +182,10 @@ export interface Database {
   supportRequests: SupportRequest[];
   checkins: PeriodRecords;
   freezes: PeriodRecords;
+  repairs: PeriodRecords;
   prechecks: PeriodRecords;
 }
-type RecordKey = 'checkins' | 'freezes' | 'prechecks';
+type RecordKey = 'checkins' | 'freezes' | 'prechecks' | 'repairs';
 export type Backup = Omit<Database, RecordKey | 'sessions'> &
   Record<RecordKey, Record<string, string[]>> & {
     app: 'streakseal';
@@ -194,6 +196,7 @@ export interface HistoryEntry {
   periodKey: string;
   checked: boolean;
   viaFreeze: boolean;
+  viaRepair: boolean;
   viaAdvance: boolean;
 }
 export interface TimelineEvent {
@@ -221,6 +224,12 @@ export type HabitView = Pick<
     currentStreak: number;
     maxStreak: number;
     checkedCurrentPeriod: boolean;
+    revival: {
+      eligible: boolean;
+      available: boolean;
+      usedCount: number;
+      limit: number;
+    };
     isDueToday: boolean;
     periodRemainingDays: number;
     nextMilestone: { target: number; remaining: number } | null;
@@ -231,7 +240,13 @@ export type HabitView = Pick<
     timeline: {
       periodKey: string;
       state:
-        'advance' | 'freeze' | 'current-done' | 'current' | 'done' | 'missed';
+        | 'advance'
+        | 'freeze'
+        | 'repair'
+        | 'current-done'
+        | 'current'
+        | 'done'
+        | 'missed';
       events: TimelineEvent[];
     }[];
   };

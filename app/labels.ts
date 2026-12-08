@@ -32,6 +32,7 @@ export const prizeNames = {
 };
 export const timelineStates = {
   done: 'チェックイン',
+  repair: '修復',
   freeze: 'お休み券',
   advance: '前倒し',
   missed: '欠け',

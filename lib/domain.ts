@@ -121,6 +121,7 @@ export function periodsBetween(
 }
 const milestoneTargets = [10, 30, 100, 365];
 const ticketLimits = { freeze: 5, advance: 9, hint: 9 };
+const revivalLimit = 3;
 const gachaLogLimit = 50;
 function createMilestones(
   habit: Habit,
@@ -337,9 +338,15 @@ export function domain(db: Database) {
       const viaFreeze = !checkedIn && db.freezes[habit.id].has(key);
       const viaAdvance =
         !checkedIn && !viaFreeze && db.prechecks[habit.id].has(key);
+      const viaRepair =
+        !checkedIn &&
+        !viaFreeze &&
+        !viaAdvance &&
+        db.repairs[habit.id].has(key);
       result.push({
         periodKey: key,
-        checked: checkedIn || viaFreeze || viaAdvance,
+        checked: checkedIn || viaFreeze || viaAdvance || viaRepair,
+        viaRepair,
         viaFreeze,
         viaAdvance,
       });
@@ -368,17 +375,19 @@ export function domain(db: Database) {
     }
     return records.map((row) => {
       const current = row.periodKey === currentKey;
-      const state = row.viaAdvance
-        ? 'advance'
-        : row.viaFreeze
-          ? 'freeze'
-          : current
-            ? row.checked
-              ? 'current-done'
-              : 'current'
-            : row.checked
-              ? 'done'
-              : 'missed';
+      const state = row.viaRepair
+        ? 'repair'
+        : row.viaAdvance
+          ? 'advance'
+          : row.viaFreeze
+            ? 'freeze'
+            : current
+              ? row.checked
+                ? 'current-done'
+                : 'current'
+              : row.checked
+                ? 'done'
+                : 'missed';
       return {
         periodKey: row.periodKey,
         state,
@@ -412,6 +421,12 @@ export function domain(db: Database) {
     const isDueToday = isDue(today, frequency, weekdays);
     const checkedCurrentPeriod = isDueToday && (past.pop()?.checked ?? false);
     const brokePeriod = past.find((row) => !row.checked)?.periodKey || null;
+    const usedCount = db.repairs[id].size;
+    const eligible =
+      brokePeriod !== null &&
+      usedCount < revivalLimit &&
+      next(brokePeriod, frequency, weekdays) ===
+        periodKey(today, frequency, weekdays);
     let currentStreak = 0;
     let maxStreak = 0;
     for (const row of past) {
@@ -437,6 +452,12 @@ export function domain(db: Database) {
       archived: !!habit.archived,
       frozenPeriods: [...db.freezes[id]].sort(),
       nextMissedPeriod: brokePeriod,
+      revival: {
+        eligible,
+        available: eligible && checkedCurrentPeriod,
+        usedCount,
+        limit: revivalLimit,
+      },
       nextPeriodPrechecked: db.prechecks[id].has(nextPeriod),
       precheckedPeriods: [...db.prechecks[id]].sort(),
       ...(brokePeriod
@@ -487,9 +508,9 @@ export function domain(db: Database) {
     }
     if (meta.kind === 'anniversary') {
       meta.targetDate = meta.openDate;
-      meta.onTrack = history(habit, meta.createdDate, today).every(
-        (row) => row.checked,
-      );
+      meta.onTrack =
+        !meta.repairLockedPeriod &&
+        history(habit, meta.createdDate, today).every((row) => row.checked);
     }
     if (today < meta.openDate) {
       return {
@@ -506,13 +527,15 @@ export function domain(db: Database) {
       };
     }
     const records = history(habit, meta.createdDate, meta.openDate);
-    const missed = records.filter((row) => !row.checked);
+    const missed = records.filter(
+      (row) => !row.checked || row.periodKey === meta.repairLockedPeriod,
+    );
     if (!missed.length) return { ...meta, status: 'openable' as const };
     return {
       ...meta,
       status: 'locked' as const,
       missedCount: missed.length,
-      rescuable: missed.length <= db.wallet.freeze,
+      rescuable: !meta.repairLockedPeriod && missed.length <= db.wallet.freeze,
       firstMissedDate:
         missed[0].periodKey + (habit.frequency === 'monthly' ? '-01' : ''),
     };
@@ -541,6 +564,7 @@ export function domain(db: Database) {
     db.habits.push(habit);
     db.checkins[habit.id] = new Set();
     db.freezes[habit.id] = new Set();
+    db.repairs[habit.id] = new Set();
     db.prechecks[habit.id] = new Set();
     db.capsules.push(...createMilestones(habit));
     return habitView(habit);
@@ -635,6 +659,39 @@ export function domain(db: Database) {
       const view = habitView(habit);
       grantStreakTicket(habit, view.currentStreak);
       return view;
+    }, id);
+  }
+  function revive(id: string) {
+    requireUser();
+    const habit = ownHabit(id);
+    const today = state().today;
+    const view = habitViewAt(habit, today);
+    if (view.status !== 'broken') fail(400, '途切れた習慣だけ修復できます。');
+    const { brokePeriod, revival } = view;
+    if (revival.usedCount >= revival.limit)
+      fail(400, '復活戦の上限に達しました。');
+    if (!revival.eligible) fail(400, '復活戦に挑める周期を過ぎています。');
+    if (!revival.available)
+      fail(400, '今の周期を先にチェックインしてください。');
+    return withCapsuleNotifications(() => {
+      for (const capsule of db.capsules) {
+        if (
+          capsule.habitId !== id ||
+          capsule.kind === 'milestone' ||
+          capsule.openedDate ||
+          capsule.openDate > today
+        )
+          continue;
+        const before = capsuleView(capsule);
+        if (
+          before.status === 'locked' &&
+          periodKey(before.firstMissedDate, habit.frequency) === brokePeriod
+        ) {
+          capsule.repairLockedPeriod = brokePeriod;
+        }
+      }
+      db.repairs[id].add(brokePeriod);
+      return habitView(habit);
     }, id);
   }
   function applyFreeze(id: string, periodKey?: unknown) {
@@ -1180,6 +1237,7 @@ export function domain(db: Database) {
       supportRequests: db.supportRequests,
       checkins: serialize(db.checkins),
       freezes: serialize(db.freezes),
+      repairs: serialize(db.repairs),
       prechecks: serialize(db.prechecks),
     });
   }
@@ -1340,6 +1398,8 @@ export function domain(db: Database) {
           (item.hintRevealed === undefined ||
             typeof item.hintRevealed === 'boolean') &&
           (item.onTrack === undefined || typeof item.onTrack === 'boolean') &&
+          (item.repairLockedPeriod === undefined ||
+            typeof item.repairLockedPeriod === 'string') &&
           date(item.createdDate) &&
           (item.openedDate === null || date(item.openedDate)) &&
           (item.kind === 'milestone'
@@ -1391,8 +1451,11 @@ export function domain(db: Database) {
     )
       fail(400, '応援リクエストの形式が正しくありません。');
 
-    const restore = (name: 'checkins' | 'freezes' | 'prechecks') => {
-      const source = data[name];
+    const restore = (
+      name: 'checkins' | 'freezes' | 'prechecks' | 'repairs',
+    ) => {
+      const source =
+        name === 'repairs' && data.repairs === undefined ? {} : data[name];
       if (!object(source))
         fail(400, `${name} は習慣ごとの記録を持つオブジェクトにしてください。`);
       const records: PeriodRecords = Object.create(null);
@@ -1411,6 +1474,8 @@ export function domain(db: Database) {
         )
           fail(400, `${name} の記録は周期キーの配列にしてください。`);
         records[id] = new Set(keys);
+        if (name === 'repairs' && records[id].size > revivalLimit)
+          fail(400, '復活戦の上限を超えています。');
       }
       for (const { id } of habits) records[id] ??= new Set();
       return records;
@@ -1440,6 +1505,7 @@ export function domain(db: Database) {
         .map(({ date, prize }) => ({ date, prize })),
       checkins: restore('checkins'),
       freezes: restore('freezes'),
+      repairs: restore('repairs'),
       prechecks: restore('prechecks'),
     };
     Object.assign(db, replacement);
@@ -1483,6 +1549,7 @@ export function domain(db: Database) {
     createHabit,
     checkin,
     applyFreeze,
+    revive,
     advanceCheckin,
     useHint,
     createCapsule,

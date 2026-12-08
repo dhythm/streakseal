@@ -203,6 +203,9 @@ main { padding-bottom: 72px; }
 .checkin.is-done { background: transparent; color: #3F6B4F; border-color: #9EB8A6; }
 .habit-foot { grid-area: foot; display: flex; justify-content: space-between; align-items: center; gap: 10px 20px; flex-wrap: wrap; }
 .freeze-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: var(--t-xs); color: var(--slate); }
+.revival-panel { width: 100%; padding: 12px; border-left: 3px solid var(--lamp); background: var(--glass); font-size: var(--t-s); }
+.revival-panel p { margin: 4px 0; }
+.revival-panel button { margin-top: 6px; }
 .note { display: inline-flex; align-items: center; gap: 6px; }
 .habit-tools { display: flex; gap: 6px; margin-left: auto; }
 .habit-tools .quiet { color: var(--slate); }
@@ -212,6 +215,7 @@ main { padding-bottom: 72px; }
 .timeline-cell { position: relative; display: inline-block; width: 11px; height: 11px; border-radius: 3px; background: transparent; box-shadow: inset 0 0 0 1px var(--frost-deep); }
 .timeline-cell.done, .timeline-cell.current-done { background: var(--ink); box-shadow: none; }
 .timeline-cell.freeze { background: var(--ice); box-shadow: inset 0 0 0 1px #8FB3C6; }
+.timeline-cell.repair { background: var(--lamp); box-shadow: inset 0 0 0 1px var(--lamp-deep); border-radius: 50%; }
 .timeline-cell.advance { background: repeating-linear-gradient(135deg, var(--ink) 0 2px, var(--glass) 2px 4px); box-shadow: inset 0 0 0 1px var(--ink); }
 .timeline-cell.missed { background: repeating-linear-gradient(45deg, transparent 0 2px, #B9858099 2px 3px); box-shadow: inset 0 0 0 1px #C8A19C; }
 .timeline-cell.current { box-shadow: inset 0 0 0 1.5px var(--ink); }
@@ -261,6 +265,7 @@ main { padding-bottom: 72px; }
 .history ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
 .record { display: inline-flex; gap: 6px; padding: 2px 8px; border-radius: var(--r-sheet); background: var(--mist); }
 .record.freeze { background: #E1EDF3; }
+.record.repair { background: #F7EBD4; }
 .record.missed { color: var(--rose); }
 
 .milestones { margin-top: 36px; }

@@ -187,6 +187,27 @@ export function HabitCard({
       </div>
       <CheckinButton habit={habit} action={action} />
       <div className="habit-foot">
+        {habit.status === 'broken' && habit.revival.eligible && (
+          <section className="revival-panel" aria-label="復活戦">
+            <strong>
+              復活戦（残り{habit.revival.limit - habit.revival.usedCount}回）
+            </strong>
+            <p>
+              今周期に限り、{label(habit.brokePeriod)}
+              の欠けを修復できます。すでに開けられなかったカプセルは封印されたままです。
+            </p>
+            {!habit.revival.available && (
+              <p>今の周期をチェックインすると復活戦に挑めます。</p>
+            )}
+            <button
+              className="quiet"
+              disabled={!habit.revival.available}
+              onClick={() => perform('revive', {}, 'ストリークを修復しました')}
+            >
+              復活戦で修復する
+            </button>
+          </section>
+        )}
         {(used || target || habit.nextPeriodPrechecked || offerAdvance) && (
           <div className="freeze-panel">
             {used && (
@@ -490,17 +511,19 @@ export function CapsuleCard({
             {item.history.map((row) => (
               <li
                 key={row.periodKey}
-                className={`record ${row.viaFreeze ? 'freeze' : row.viaAdvance ? 'advance' : row.checked ? 'done' : 'missed'}`}
+                className={`record ${row.viaRepair ? 'repair' : row.viaFreeze ? 'freeze' : row.viaAdvance ? 'advance' : row.checked ? 'done' : 'missed'}`}
               >
                 {row.periodKey}
                 <span>
-                  {row.viaFreeze
-                    ? '❄ お休み券'
-                    : row.viaAdvance
-                      ? '✓ 前倒し'
-                      : row.checked
-                        ? '✓'
-                        : '−'}
+                  {row.viaRepair
+                    ? '修復'
+                    : row.viaFreeze
+                      ? '❄ お休み券'
+                      : row.viaAdvance
+                        ? '✓ 前倒し'
+                        : row.checked
+                          ? '✓'
+                          : '−'}
                 </span>
               </li>
             ))}

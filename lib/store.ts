@@ -39,6 +39,7 @@ const store = {
   createHabit: command((store) => store.createHabit),
   checkin: command((store) => store.checkin),
   applyFreeze: command((store) => store.applyFreeze),
+  revive: command((store) => store.revive),
   advanceCheckin: command((store) => store.advanceCheckin),
   useHint: command((store) => store.useHint),
   createCapsule: command((store) => store.createCapsule),

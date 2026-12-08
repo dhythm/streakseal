@@ -168,6 +168,9 @@ export default function seed(
     habits,
     checkins,
     freezes,
+    repairs: Object.fromEntries(
+      habits.map(({ id }) => [id, new Set<string>()]),
+    ),
     prechecks,
     supportRequests: [
       {
