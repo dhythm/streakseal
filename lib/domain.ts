@@ -48,6 +48,7 @@ const isFrequency = (value: unknown): value is Frequency =>
   typeof value === 'string' && Object.hasOwn(choices, value);
 const choices = {
   daily: [1, 7, 30, 90, 365],
+  weekdays: [1, 7, 30, 90, 365],
   weekly: [7, 30, 90, 365],
   monthly: [30, 90, 365],
 };
@@ -61,29 +62,61 @@ const date = (value: unknown): value is string =>
 const addDays = (date: string, days: number) =>
   iso(Date.parse(date) + days * DAY);
 const realToday = () => iso(Date.now());
+export function periodKey(
+  date: string,
+  frequency: Frequency,
+  weekdays?: number[],
+): string;
 export function periodKey(date: string, frequency: Frequency) {
   if (frequency === 'monthly') return date.slice(0, 7);
   if (frequency === 'weekly')
     return addDays(date, -((new Date(date).getUTCDay() + 6) % 7));
   return date;
 }
-function next(key: string, frequency: Frequency) {
+function isDue(date: string, frequency: Frequency, weekdays?: number[]) {
+  return (
+    frequency !== 'weekdays' || !!weekdays?.includes(new Date(date).getUTCDay())
+  );
+}
+export function next(key: string, frequency: Frequency, weekdays?: number[]) {
+  if (frequency === 'weekdays') {
+    const day = new Date(key).getUTCDay();
+    if (!weekdays?.length) throw new Error('曜日が指定されていません。');
+    return addDays(
+      key,
+      Math.min(...weekdays.map((due) => ((due - day + 6) % 7) + 1)),
+    );
+  }
   if (frequency !== 'monthly')
     return addDays(key, frequency === 'weekly' ? 7 : 1);
   const month = new Date(`${key}-01`);
   month.setUTCMonth(month.getUTCMonth() + 1);
   return iso(month).slice(0, 7);
 }
-function periodsBetween(start: string, end: string, frequency: Frequency) {
+export function periodsBetween(
+  start: string,
+  end: string,
+  frequency: Frequency,
+  weekdays?: number[],
+): number {
   if (frequency === 'monthly') {
     const monthIndex = (value: string) =>
       Number(value.slice(0, 4)) * 12 + Number(value.slice(5, 7));
     return monthIndex(end) - monthIndex(start);
   }
   const days =
-    (Date.parse(periodKey(end, frequency)) -
-      Date.parse(periodKey(start, frequency))) /
+    (Date.parse(periodKey(end, frequency, weekdays)) -
+      Date.parse(periodKey(start, frequency, weekdays))) /
     DAY;
+  if (frequency === 'weekdays') {
+    if (days < 0) return -periodsBetween(end, start, frequency, weekdays);
+    const first = new Date(start).getUTCDay();
+    if (!weekdays?.length) throw new Error('曜日が指定されていません。');
+    return (
+      Math.floor(days / 7) * weekdays.length +
+      weekdays.filter((day) => (day - first + 7) % 7 < days % 7).length
+    );
+  }
   return frequency === 'weekly' ? days / 7 : days;
 }
 const milestoneTargets = [10, 30, 100, 365];
@@ -92,7 +125,9 @@ const gachaLogLimit = 50;
 function createMilestones(
   habit: Habit,
 ): Extract<Capsule, { kind: 'milestone' }>[] {
-  const unit = { daily: '日', weekly: '週', monthly: 'か月' }[habit.frequency];
+  const unit = { daily: '日', weekly: '週', monthly: 'か月', weekdays: '回' }[
+    habit.frequency
+  ];
   return milestoneTargets.map((target) => ({
     id: `${habit.id}-milestone-${target}`,
     habitId: habit.id,
@@ -117,8 +152,9 @@ export function domain(db: Database) {
       const due = [];
       for (const habit of db.habits) {
         const key = next(
-          periodKey(db.settledDate, habit.frequency),
+          periodKey(db.settledDate, habit.frequency, habit.weekdays),
           habit.frequency,
+          habit.weekdays,
         );
         const date = habit.frequency === 'monthly' ? `${key}-01` : key;
         if (date <= today && db.prechecks[habit.id].has(key))
@@ -135,6 +171,21 @@ export function domain(db: Database) {
   }
   function fail(status: number, message: string): never {
     throw Object.assign(new Error(message), { status });
+  }
+  function schedule(frequency: Frequency, weekdays: unknown) {
+    if (frequency !== 'weekdays') return {};
+    if (
+      !Array.isArray(weekdays) ||
+      weekdays.length < 1 ||
+      weekdays.length > 7 ||
+      !weekdays.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)
+    )
+      fail(400, '曜日を1つ以上、7つ以下で指定してください。');
+    return {
+      weekdays: [...new Set<number>(weekdays)].sort(
+        (first, second) => first - second,
+      ),
+    };
   }
   function text(value: unknown) {
     if (typeof value !== 'string' || !value.trim())
@@ -273,11 +324,14 @@ export function domain(db: Database) {
     includeEnd = false,
   ): HistoryEntry[] {
     const result = [];
-    const stop = periodKey(end, habit.frequency);
+    const { frequency, weekdays } = habit;
+    const stop = periodKey(end, frequency, weekdays);
     for (
-      let key = periodKey(start, habit.frequency);
+      let key = isDue(start, frequency, weekdays)
+        ? periodKey(start, frequency, weekdays)
+        : next(start, frequency, weekdays);
       key < stop || (includeEnd && key === stop);
-      key = next(key, habit.frequency)
+      key = next(key, frequency, weekdays)
     ) {
       const checkedIn = db.checkins[habit.id].has(key);
       const viaFreeze = !checkedIn && db.freezes[habit.id].has(key);
@@ -292,7 +346,11 @@ export function domain(db: Database) {
     }
     return result;
   }
-  function habitTimeline(habit: Habit, records: HistoryEntry[]) {
+  function habitTimeline(
+    habit: Habit,
+    records: HistoryEntry[],
+    currentKey: string,
+  ) {
     const eventsByPeriod = new Map<string, TimelineEvent[]>();
     for (const capsule of db.capsules) {
       if (capsule.habitId !== habit.id) continue;
@@ -301,15 +359,15 @@ export function domain(db: Database) {
         ['opened', capsule.openedDate],
       ] as const) {
         if (!date) continue;
-        const key = periodKey(date, habit.frequency);
+        const key = periodKey(date, habit.frequency, habit.weekdays);
         if (!eventsByPeriod.has(key)) eventsByPeriod.set(key, []);
         eventsByPeriod
           .get(key)!
           .push({ capsuleId: capsule.id, title: capsule.title, type });
       }
     }
-    return records.map((row, index) => {
-      const current = index === records.length - 1;
+    return records.map((row) => {
+      const current = row.periodKey === currentKey;
       const state = row.viaAdvance
         ? 'advance'
         : row.viaFreeze
@@ -331,7 +389,11 @@ export function domain(db: Database) {
   function habitView(habit: Habit): HabitView {
     const today = state().today;
     const records = history(habit, habit.createdDate, today, true);
-    const timeline = habitTimeline(habit, records);
+    const timeline = habitTimeline(
+      habit,
+      records,
+      periodKey(today, habit.frequency, habit.weekdays),
+    );
     return {
       ...habitViewAt(habit, today, records),
       timeline,
@@ -346,7 +408,9 @@ export function domain(db: Database) {
     today: string,
     past = history(habit, habit.createdDate, today, true),
   ) {
-    const checkedCurrentPeriod = past.pop()!.checked;
+    const { id, name, frequency, weekdays, createdDate } = habit;
+    const isDueToday = isDue(today, frequency, weekdays);
+    const checkedCurrentPeriod = isDueToday && (past.pop()?.checked ?? false);
     const brokePeriod = past.find((row) => !row.checked)?.periodKey || null;
     let currentStreak = 0;
     let maxStreak = 0;
@@ -357,13 +421,18 @@ export function domain(db: Database) {
     currentStreak += Number(checkedCurrentPeriod);
     maxStreak = Math.max(maxStreak, currentStreak);
     const target = milestoneTargets.find((target) => target > maxStreak);
-    const { id, name, frequency, createdDate } = habit;
-    const nextPeriod = next(periodKey(today, frequency), frequency);
+    const nextPeriod = next(
+      periodKey(today, frequency, weekdays),
+      frequency,
+      weekdays,
+    );
     const nextStart = frequency === 'monthly' ? `${nextPeriod}-01` : nextPeriod;
     return {
       id,
       name,
       frequency,
+      ...(weekdays && { weekdays }),
+      isDueToday,
       createdDate,
       archived: !!habit.archived,
       frozenPeriods: [...db.freezes[id]].sort(),
@@ -375,7 +444,10 @@ export function domain(db: Database) {
         : { status: 'active' as const, brokePeriod: null }),
       checkedCurrentPeriod,
       periodRemainingDays:
-        (Date.parse(nextStart) - Date.parse(today)) / DAY - 1,
+        frequency === 'weekdays' && isDueToday
+          ? 0
+          : (Date.parse(nextStart) - Date.parse(today)) / DAY -
+            Number(frequency !== 'weekdays'),
       currentStreak,
       maxStreak,
       nextMilestone: target ? { target, remaining: target - maxStreak } : null,
@@ -425,7 +497,12 @@ export function domain(db: Database) {
         status: 'sealed' as const,
         remainingDays: (Date.parse(meta.openDate) - Date.parse(today)) / DAY,
         ...(meta.hintRevealed ? { bodyLength: [...body].length } : {}),
-        remainingPeriods: periodsBetween(today, meta.openDate, habit.frequency),
+        remainingPeriods: periodsBetween(
+          today,
+          meta.openDate,
+          habit.frequency,
+          habit.weekdays,
+        ),
       };
     }
     const records = history(habit, meta.createdDate, meta.openDate);
@@ -456,6 +533,7 @@ export function domain(db: Database) {
         input.category === undefined ? 'その他' : input.category,
       ),
       frequency,
+      ...schedule(frequency, input.weekdays),
       archived: false,
       createdDate: state().today,
       freezeGrantStreaks: [],
@@ -546,7 +624,9 @@ export function domain(db: Database) {
   function checkin(id: string) {
     requireUser();
     const habit = ownHabit(id);
-    const key = periodKey(state().today, habit.frequency);
+    const key = periodKey(state().today, habit.frequency, habit.weekdays);
+    if (!isDue(key, habit.frequency, habit.weekdays))
+      fail(400, '指定した曜日にだけチェックインできます。');
     if (db.checkins[id].has(key) || db.prechecks[id].has(key))
       return habitView(habit);
     return withCapsuleNotifications(() => {
@@ -579,8 +659,9 @@ export function domain(db: Database) {
     if (habitView(habit).status === 'broken')
       fail(400, '継続中の習慣にだけ使えます');
     const key = next(
-      periodKey(state().today, habit.frequency),
+      periodKey(state().today, habit.frequency, habit.weekdays),
       habit.frequency,
+      habit.weekdays,
     );
     if (
       [db.checkins, db.freezes, db.prechecks].some((records) =>
@@ -881,12 +962,19 @@ export function domain(db: Database) {
     today: string,
     records?: HistoryEntry[],
   ): DiscoverItem {
-    const { status, currentStreak, maxStreak, checkedCurrentPeriod } =
-      habitViewAt(habit, today, records);
+    const {
+      status,
+      currentStreak,
+      maxStreak,
+      checkedCurrentPeriod,
+      isDueToday,
+    } = habitViewAt(habit, today, records);
     return {
       habitId: habit.id,
       name: habit.name,
       frequency: habit.frequency,
+      ...(habit.weekdays && { weekdays: habit.weekdays }),
+      isDueToday,
       category: habit.category,
       owner: { id, name },
       status,
@@ -1338,7 +1426,10 @@ export function domain(db: Database) {
         currentUserId: 'me',
         dayOffset,
         settledDate,
-        habits,
+        habits: habits.map(({ weekdays, ...habit }) => ({
+          ...habit,
+          ...schedule(habit.frequency, weekdays),
+        })),
         capsules,
         wallet,
         ticketLog,

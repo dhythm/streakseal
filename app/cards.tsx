@@ -5,6 +5,7 @@ import {
   dateLabel,
   periodLabel,
   frequency,
+  frequencyLabel,
   timelineStates,
   capsuleLabels,
 } from './labels';
@@ -84,7 +85,7 @@ export function CheckinButton({
     <button
       className={`checkin${habit.checkedCurrentPeriod ? ' is-done' : ''}`}
       data-check={habit.id}
-      disabled={habit.checkedCurrentPeriod}
+      disabled={!habit.isDueToday || habit.checkedCurrentPeriod}
       onClick={() =>
         action(
           `habits/${habit.id}/checkin`,
@@ -94,9 +95,11 @@ export function CheckinButton({
       }
     >
       <Icon name="check" />
-      {habit.checkedCurrentPeriod
-        ? '済み'
-        : frequency[habit.frequency][2] + 'やった'}
+      {!habit.isDueToday
+        ? `次の期日まで${habit.periodRemainingDays}日`
+        : habit.checkedCurrentPeriod
+          ? '済み'
+          : frequency[habit.frequency][2] + 'やった'}
     </button>
   );
 }
@@ -114,7 +117,7 @@ export function HabitCard({
   last: boolean;
   action: Action;
 }) {
-  const [freq, unit] = frequency[habit.frequency];
+  const [, unit] = frequency[habit.frequency];
   const active = habit.status === 'active';
   const next = habit.nextMilestone;
   const label = (key: string) => periodLabel(key, habit.frequency);
@@ -134,7 +137,7 @@ export function HabitCard({
         <div>
           <h3>{habit.name}</h3>
           <p className="habit-sub">
-            <span className="freq">{freq}</span>
+            <span className="freq">{frequencyLabel(habit)}</span>
             <span className="platform-badge">{habit.category}</span>
             {habit.visibility === 'private' && (
               <span className="platform-badge">非公開</span>

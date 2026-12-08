@@ -7,7 +7,7 @@ import {
   HabitCard,
   TimelineLegend,
 } from './cards';
-import { frequency } from './labels';
+import { frequency, frequencyLabel } from './labels';
 import { Wallet } from './wallet';
 
 export default function HomePage() {
@@ -25,7 +25,10 @@ export default function HomePage() {
   const { capsules = [], history = [], wallet } = dashboard ?? {};
   const archived = habits.filter((habit) => habit.archived);
   const pending = active.filter(
-    (habit) => habit.status === 'active' && !habit.checkedCurrentPeriod,
+    (habit) =>
+      habit.status === 'active' &&
+      habit.isDueToday &&
+      !habit.checkedCurrentPeriod,
   );
   const byId = new Map(habits.map((habit) => [habit.id, habit]));
   const openable = capsules.filter((item) => item.status === 'openable');
@@ -91,19 +94,20 @@ export default function HomePage() {
               {pending.length ? (
                 <ul className="today-checkins">
                   {pending.map((habit) => {
-                    const [label, unit] = frequency[habit.frequency];
+                    const [, unit] = frequency[habit.frequency];
                     return (
                       <li key={habit.id}>
                         <div>
                           <strong>{habit.name}</strong>
                           <p className="habit-sub">
-                            <span>{label}</span>
+                            <span>{frequencyLabel(habit)}</span>
                             <span>
                               {habit.currentStreak}
                               {unit}継続
                             </span>
                             <span>
-                              {habit.frequency === 'daily'
+                              {habit.frequency === 'daily' ||
+                              habit.frequency === 'weekdays'
                                 ? '今日まで'
                                 : `あと${habit.periodRemainingDays}日`}
                             </span>

@@ -6,7 +6,7 @@ import {
   type FeedData,
   type FeedItem,
 } from '../lib/types';
-import { dateLabel, frequency } from './labels';
+import { dateLabel, frequency, frequencyLabel } from './labels';
 import type { Action } from './ui-types';
 
 export type DiscoverFilters = {
@@ -55,7 +55,7 @@ export function Challenge({
   showFollow?: boolean;
 }) {
   const [comment, setComment] = useState('');
-  const [freq, unit, period] = frequency[item.frequency];
+  const [, unit, period] = frequency[item.frequency];
   const active = item.status === 'active';
   return (
     <article className="challenge-card">
@@ -65,7 +65,7 @@ export function Challenge({
       </p>
       <h3>{item.name}</h3>
       <div className="habit-sub">
-        <span className="freq platform-badge">{freq}</span>
+        <span className="freq platform-badge">{frequencyLabel(item)}</span>
         <span className="platform-badge">{item.category}</span>
         <span className={`status ${active ? 'is-on' : 'is-off'}`}>
           {active ? '継続中' : '途切れた'}
@@ -76,8 +76,13 @@ export function Challenge({
         {unit}
       </p>
       <p className="detail">
-        {period}は{item.checkedCurrentPeriod ? 'チェック済み' : '未チェック'} ・
-        応援 {item.cheerCount}
+        {period}は
+        {!item.isDueToday
+          ? '指定曜日外'
+          : item.checkedCurrentPeriod
+            ? 'チェック済み'
+            : '未チェック'}{' '}
+        ・ 応援 {item.cheerCount}
       </p>
       {item.latestCheerComment && (
         <p className="detail cheer-comment">
@@ -160,7 +165,7 @@ export function Discover({
           />
         </label>
         <div role="group" aria-label="頻度" className="segmented">
-          {['', 'daily', 'weekly', 'monthly'].map((key) => (
+          {['', ...Object.keys(frequency)].map((key) => (
             <button
               key={key}
               aria-pressed={filters.frequency === key}

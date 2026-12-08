@@ -1,5 +1,6 @@
 import type { HabitView } from '../lib/types';
 import { categories } from '../lib/types';
+import { weekdayOptions } from './labels';
 import type { Action, Preview } from './ui-types';
 import { useState, useRef, useEffect } from 'react';
 
@@ -12,7 +13,7 @@ function PeriodSelect({
 }) {
   const freq = habit?.frequency;
   const days =
-    freq === 'daily'
+    freq === 'daily' || freq === 'weekdays'
       ? [1, 7, 30, 90, 365]
       : freq === 'weekly'
         ? [7, 30, 90, 365]
@@ -51,6 +52,8 @@ export function Dialogs({
   busy: React.RefObject<boolean>;
 }) {
   const [habitId, setHabitId] = useState('');
+  const [habitFrequency, setHabitFrequency] = useState('daily');
+  const [weekdays, setWeekdays] = useState<number[]>([]);
   const [condition, setCondition] = useState('period');
   const [authorType, setAuthorType] = useState('self');
   const [doneSequence, setDoneSequence] = useState<number | null>(null);
@@ -87,6 +90,10 @@ export function Dialogs({
     );
     if (Object.hasOwn(data, 'openAfterDays'))
       data.openAfterDays = Number(data.openAfterDays);
+    if (form.id === 'habitForm' && habitFrequency === 'weekdays') {
+      if (!weekdays.length) return;
+      data.weekdays = weekdays;
+    }
     if (form.id === 'responseForm') {
       return action(
         `support-requests/${preview.request!.token}/respond`,
@@ -107,6 +114,10 @@ export function Dialogs({
     const [path, message] = destinations[form.id];
     action(path, data, message, () => {
       form.reset();
+      if (form.id === 'habitForm') {
+        setHabitFrequency('daily');
+        setWeekdays([]);
+      }
       if (form.id === 'capsuleForm') {
         setHabitId('');
         setAuthorType('self');
@@ -257,12 +268,38 @@ export function Dialogs({
           </label>
           <label>
             頻度
-            <select name="frequency">
+            <select
+              name="frequency"
+              value={habitFrequency}
+              onChange={(event) => setHabitFrequency(event.target.value)}
+            >
               <option value="daily">毎日</option>
               <option value="weekly">毎週</option>
               <option value="monthly">毎月</option>
+              <option value="weekdays">曜日指定</option>
             </select>
           </label>
+          {habitFrequency === 'weekdays' && (
+            <fieldset className="visibility-options">
+              <legend>チェックインする曜日（1つ以上）</legend>
+              {weekdayOptions.map(({ day, label }) => (
+                <label key={day}>
+                  <input
+                    type="checkbox"
+                    checked={weekdays.includes(day)}
+                    onChange={(event) =>
+                      setWeekdays(
+                        event.target.checked
+                          ? [...weekdays, day]
+                          : weekdays.filter((selected) => selected !== day),
+                      )
+                    }
+                  />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+          )}
           <label>
             カテゴリ
             <select name="category" defaultValue="その他">
@@ -287,7 +324,12 @@ export function Dialogs({
               非公開にする
             </label>
           </fieldset>
-          <button className="primary">習慣を追加</button>
+          <button
+            className="primary"
+            disabled={habitFrequency === 'weekdays' && !weekdays.length}
+          >
+            習慣を追加
+          </button>
         </form>
       </dialog>
       <dialog id="capsuleDialog">

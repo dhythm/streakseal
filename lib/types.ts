@@ -1,4 +1,4 @@
-export type Frequency = 'daily' | 'weekly' | 'monthly';
+export type Frequency = 'daily' | 'weekly' | 'monthly' | 'weekdays';
 export type Visibility = 'public' | 'private';
 export type Category = '運動' | '学習' | '生活' | '仕事' | '創作' | 'その他';
 export const categories: Category[] = [
@@ -67,6 +67,8 @@ export interface DiscoverItem {
   habitId: string;
   name: string;
   frequency: Frequency;
+  weekdays?: number[];
+  isDueToday: boolean;
   category: Category;
   owner: Pick<User, 'id' | 'name'>;
   status: 'active' | 'broken';
@@ -112,6 +114,7 @@ export interface Habit {
   id: string;
   name: string;
   frequency: Frequency;
+  weekdays?: number[];
   createdDate: string;
   archived?: boolean;
   freezeGrantStreaks: unknown[];
@@ -203,7 +206,13 @@ type HabitStatus =
   | { status: 'active'; brokePeriod: null };
 export type HabitView = Pick<
   Habit,
-  'id' | 'name' | 'frequency' | 'createdDate' | 'visibility' | 'category'
+  | 'id'
+  | 'name'
+  | 'frequency'
+  | 'weekdays'
+  | 'createdDate'
+  | 'visibility'
+  | 'category'
 > &
   HabitStatus & {
     cheerCount: number;
@@ -212,6 +221,7 @@ export type HabitView = Pick<
     currentStreak: number;
     maxStreak: number;
     checkedCurrentPeriod: boolean;
+    isDueToday: boolean;
     periodRemainingDays: number;
     nextMilestone: { target: number; remaining: number } | null;
     nextMissedPeriod: string | null;

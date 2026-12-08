@@ -1,11 +1,23 @@
-import type { Frequency } from '../lib/types';
+import type { Frequency, Habit } from '../lib/types';
 export const dateLabel = (date: string) =>
   `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10) || 1)}日`;
 export const frequency = {
   daily: ['毎日', '日', '今日'],
   weekly: ['毎週', '週', '今週'],
   monthly: ['毎月', 'か月', '今月'],
+  weekdays: ['曜日指定', '回', '今日'],
 };
+export const weekdayOptions = [1, 2, 3, 4, 5, 6, 0].map((day) => ({
+  day,
+  label: '日月火水木金土'[day],
+}));
+export function frequencyLabel(habit: Pick<Habit, 'frequency' | 'weekdays'>) {
+  if (habit.frequency !== 'weekdays') return frequency[habit.frequency][0];
+  return weekdayOptions
+    .filter(({ day }) => habit.weekdays?.includes(day))
+    .map(({ label }) => label)
+    .join('・');
+}
 export const ticketNames = {
   freeze: 'お休み券',
   advance: '前倒しクリア券',
