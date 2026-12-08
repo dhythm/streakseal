@@ -22,9 +22,12 @@ npm start
 | `npm run format` / `npm run format:check` | Prettier でコードと JSON を整形／書き換えずに検査 |
 | `npm run knip` | 未使用ファイル・エクスポート・依存を検査 |
 | `npm test` | Vitest でストアと API の単体テストを実行 |
+| `npm run test:e2e` | Chromium でログインから通知受信までを画面上で検証 |
 | `npm run build` / `npm start` | 本番用にビルド／ビルド済みのアプリを起動 |
 
 既存デザインの和文フォントは `next/font/google` がビルド時に取得してセルフホストします。キャッシュのない環境での本番ビルドには Google Fonts への接続が必要です。
+
+E2E は Linux / macOS で、初回に `npx playwright install --with-deps chromium` を実行してから利用してください。同じプロジェクトの開発サーバーは先に停止してください。ランナーは空きポートと一時 DB を使い、普段の `.pglite/` を変更しません。画面操作に失敗した場合のスクリーンショットは `e2e/failures/`（CI では `e2e-failures` アーティファクト）に残ります。
 
 ## デモ時計
 
