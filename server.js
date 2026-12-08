@@ -4,7 +4,7 @@ const path = require('node:path');
 const store = require('./lib/store');
 
 function error(status, message) { throw Object.assign(new Error(message), { status }); }
-async function input(req) {
+async function input(req, allowEmpty = false) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
@@ -12,6 +12,7 @@ async function input(req) {
     if (size > 65536) error(413, '入力が長すぎます。');
     chunks.push(chunk);
   }
+  if (allowEmpty && size === 0) return {};
   try {
     const value = JSON.parse(Buffer.concat(chunks).toString());
     if (value && typeof value === 'object' && !Array.isArray(value)) return value;
@@ -30,8 +31,10 @@ async function api(req, url) {
     if (url === '/api/demo/reset') return store.reset();
     if (url === '/api/demo/advance') return store.advance((await input(req)).days);
     const check = url.match(/^\/api\/habits\/([^/]+)\/checkin$/);
+    const freeze = url.match(/^\/api\/habits\/([^/]+)\/freeze$/);
     const open = url.match(/^\/api\/capsules\/([^/]+)\/open$/);
     if (check) return store.checkin(check[1]);
+    if (freeze) return store.applyFreeze(freeze[1], (await input(req, true)).periodKey);
     if (open) return store.openCapsule(open[1]);
   }
   error(404, 'APIが見つかりません。');

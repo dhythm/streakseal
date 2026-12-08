@@ -1,6 +1,7 @@
 'use strict';
 const select = selector => document.querySelector(selector);
 const paths = {
+  ticket: '<path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4V6Zm12 2v2m0 4v2"/>',
   capsule: '<g transform="rotate(42 12 12)"><rect x="6.5" y="2" width="11" height="20" rx="5.5"/><path d="M7 12h10m-7-5v2"/></g>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   archive: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9m-10 4h6"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>', reset: '<path d="M4 5v5h5M4 10a8 8 0 1 1 1 8"/>',
@@ -20,11 +21,25 @@ async function api(path, data) {
   if (!response.ok) throw new Error(result.error);
   return result;
 }
+function periodLabel(key, frequency) {
+  if (frequency === 'monthly') return `${key.slice(0,4)}年${Number(key.slice(5))}月`;
+  return `${key.slice(0,4)}年${dateLabel(key)}${frequency === 'weekly' ? 'の週' : ''}`;
+}
+function freezePanel(habit) {
+  const label = key => periodLabel(key, habit.frequency);
+  const used = habit.frozenPeriods.map(label).join('、');
+  const target = habit.nextMissedPeriod;
+  let action = '';
+  if (target) action = habit.freezeTickets > 0
+    ? `<button data-freeze="${habit.id}" data-period="${target}">${label(target)}をお休み券でカバーする</button>`
+    : '<span>お休み券がありません</span>';
+  return `<div class="freeze-panel"><strong>${icon('ticket')} お休み券 ×${habit.freezeTickets}</strong>${used ? `<span>使用済み: ${used}</span>` : ''}${action}</div>`;
+}
 function habitCard(habit) {
   const [freq, unit, current] = frequency[habit.frequency];
   const [symbol, theme] = ({run:['run','mint'], english:['book','blue'], early:['sun','peach']})[habit.id] || ['leaf','mint'];
   const active = habit.status === 'active';
-  return `<article class="panel habit"><div class="cardtop"><span class="iconbox ${theme}">${icon(symbol)}</span><span class="freq">${freq}</span></div><h3>${escapeHtml(habit.name)}</h3><div class="streak"><span class="status ${active?'green':'gray'}"><i></i>${active?'継続中':'継続終了'}</span><span>${active?`継続 <b>${habit.currentStreak}</b> ${unit}`:`${dateLabel(habit.brokePeriod)}に途切れた`}</span></div><button class="checkin" data-check="${habit.id}" ${habit.checkedCurrentPeriod?'disabled':''}>${icon('check')}${habit.checkedCurrentPeriod?'済み':current+'やった'}</button></article>`;
+  return `<article class="panel habit"><div class="cardtop"><span class="iconbox ${theme}">${icon(symbol)}</span><span class="freq">${freq}</span></div><h3>${escapeHtml(habit.name)}</h3><div class="streak"><span class="status ${active?'green':'gray'}"><i></i>${active?'継続中':'継続終了'}</span><span>${active?`継続 <b>${habit.currentStreak}</b> ${unit}`:`${dateLabel(habit.brokePeriod)}に途切れた`}</span></div><button class="checkin" data-check="${habit.id}" ${habit.checkedCurrentPeriod?'disabled':''}>${icon('check')}${habit.checkedCurrentPeriod?'済み':current+'やった'}</button>${freezePanel(habit)}</article>`;
 }
 function capsuleCard(item) {
   const habit = habits.find(row => row.id === item.habitId);
@@ -34,7 +49,8 @@ function capsuleCard(item) {
   if (item.status === 'sealed') details = `<strong class="countdown">あと${item.remainingDays}日</strong><span>（${item.remainingPeriods}周期）で開封</span>`;
   if (item.status === 'openable') details = `<button class="primary" data-open="${item.id}">カプセルを開封</button>`;
   if (item.status === 'locked') details = `<b>あと${item.missedCount}${unit}続けていれば…</b><p>${dateLabel(item.firstMissedDate)}の周期に途切れていなければ、${dateLabel(item.openDate)}に開けられました。</p>`;
-  if (item.status === 'opened') details = `<p class="letter">${escapeHtml(item.body)}</p><details><summary>チェックイン履歴 · ${item.history.length}周期</summary>${item.history.map(row=>`<span class="record">${row.periodKey} ${row.checked?'✓':'−'}</span>`).join('')}</details>`;
+  if (item.status === 'locked' && item.rescuable) details += '<p class="freeze-hint">この習慣のお休み券でカバーすれば、開封できるようになります。</p>';
+  if (item.status === 'opened') details = `<p class="letter">${escapeHtml(item.body)}</p><details><summary>チェックイン履歴 · ${item.history.length}周期</summary>${item.history.map(row=>`<span class="record">${row.periodKey} ${row.viaFreeze?'❄ お休み券':row.checked?'✓':'−'}</span>`).join('')}</details>`;
   return `<article class="panel capsule ${item.status}"><div class="cardtop"><span class="status ${tone}">${icon(item.status==='sealed'||item.status==='locked'?'lock':'mail')}${label}</span><span class="habit-tag">${escapeHtml(habit.name)}</span></div><h3>${escapeHtml(item.title)}</h3><div class="sender">${icon('mail')} ${escapeHtml(item.authorName)}から</div><div class="capsulefoot"><div>${icon('calendar')} 開封予定日：${dateLabel(item.openDate)}</div><div>${details}</div></div></article>`;
 }
 const form = select('#capsuleForm');
@@ -70,6 +86,7 @@ document.addEventListener('click',event=>{
   if(button.dataset.days) action('demo/advance',{days:Number(button.dataset.days)},'デモ時計を進めました');
   if(button.id==='reset' && confirm('追加したデータを削除し、初期状態に戻しますか？')) action('demo/reset',{},'初期状態に戻しました');
   if(button.dataset.check) action(`habits/${button.dataset.check}/checkin`,{},'チェックインしました');
+  if(button.dataset.freeze) action(`habits/${button.dataset.freeze}/freeze`,{periodKey:button.dataset.period},'お休み券でカバーしました');
   if(button.dataset.open) action(`capsules/${button.dataset.open}/open`,{},'カプセルを開封しました');
 });
 document.addEventListener('submit',event=>{
