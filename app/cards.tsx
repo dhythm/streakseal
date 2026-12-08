@@ -374,12 +374,14 @@ export function FeaturedCapsule({
 export function MemoryCard({
   item,
   habit,
+  children,
 }: {
   item: Extract<CapsuleView, { status: 'opened' }>;
   habit?: HabitView;
+  children?: React.ReactNode;
 }) {
   return (
-    <article className="memory">
+    <article id={`memory-${item.id}`} className="memory">
       <p className="memory-meta">
         <span>{periodLabel(item.openedDate, 'daily')} 開封</span>
         <span>
@@ -392,6 +394,7 @@ export function MemoryCard({
       <h3>{item.title}</h3>
       <p className="letter">{item.body}</p>
       <p className="memory-streak">{item.openedStreak}周期続けて開封</p>
+      {children}
     </article>
   );
 }
@@ -405,6 +408,7 @@ export function CapsuleCard({
   thawing,
   onOpened,
   compact,
+  children,
 }: {
   item: CapsuleView;
   incoming: boolean;
@@ -414,6 +418,7 @@ export function CapsuleCard({
   thawing: boolean;
   onOpened: (id: string) => void;
   compact: boolean;
+  children?: React.ReactNode;
 }) {
   if (item.undelivered)
     return (
@@ -555,6 +560,7 @@ export function CapsuleCard({
     );
   return (
     <article
+      id={`capsule-${item.id}`}
       className={`capsule is-${item.status}${thawing ? ' is-thawing' : ''}${compact ? ' is-compact' : ''}`}
     >
       <p className="capsule-meta">
@@ -578,6 +584,7 @@ export function CapsuleCard({
           : `${item.authorName}から`}
       </p>
       <div className="capsule-body">{body}</div>
+      {children}
       {!milestone && (
         <p className="capsule-date">
           <Icon name="calendar" />

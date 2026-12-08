@@ -798,6 +798,25 @@ export function domain(db: Database, backupKey: Buffer) {
   }
   function createCapsule(input: Input) {
     requireUser();
+    if (input.replyToId !== undefined) {
+      const parent = db.capsules.find((item) => item.id === input.replyToId);
+      if (!parent) fail(400, '返信元のカプセルが見つかりません。');
+      const habit = ownHabit(parent.habitId);
+      if (!parent.openedDate)
+        fail(400, '開封したカプセルにだけ返事を書けます。');
+      if (input.habitId !== habit.id)
+        fail(400, '返信元と同じ習慣を指定してください。');
+      if (
+        input.recipientId !== undefined ||
+        Object.hasOwn(input, 'openOnDate') ||
+        input.authorType !== 'self'
+      )
+        fail(
+          400,
+          '返事は開封までの期間を指定した自分あての手紙にしてください。',
+        );
+      return addCapsule(habit, input, { replyToId: parent.id });
+    }
     const habit = ownHabit(input.habitId);
     const recipientId = input.recipientId;
     if (
@@ -807,9 +826,16 @@ export function domain(db: Database, backupKey: Buffer) {
         !db.users.some((user) => user.id === recipientId))
     )
       fail(400, '宛先には自分以外のユーザーを指定してください。');
-    return addCapsule(habit, input, recipientId);
+    return addCapsule(habit, input, { recipientId });
   }
-  function addCapsule(habit: Habit, input: Input, recipientId?: string) {
+  function addCapsule(
+    habit: Habit,
+    input: Input,
+    {
+      recipientId,
+      replyToId,
+    }: { recipientId?: string; replyToId?: string } = {},
+  ) {
     const anniversary = Object.hasOwn(input, 'openOnDate');
     if (anniversary === Object.hasOwn(input, 'openAfterDays'))
       fail(400, '開封までの期間か記念日のいずれか一方を指定してください。');
@@ -835,6 +861,7 @@ export function domain(db: Database, backupKey: Buffer) {
       id: randomUUID(),
       kind: anniversary ? 'anniversary' : 'letter',
       ...(recipientId && { recipientId }),
+      ...(replyToId && { replyToId }),
       habitId: habit.id,
       title: text(input.title),
       body: text(input.body),
@@ -1463,6 +1490,7 @@ export function domain(db: Database, backupKey: Buffer) {
           identifier(item.id) &&
           typeof item.habitId === 'string' &&
           ids.has(item.habitId) &&
+          (item.replyToId === undefined || identifier(item.replyToId)) &&
           (item.recipientId === undefined ||
             (item.kind !== 'milestone' &&
               knownUser(item.recipientId) &&
@@ -1486,6 +1514,27 @@ export function domain(db: Database, backupKey: Buffer) {
       new Set(capsules.map((item) => item.id)).size !== capsules.length
     )
       fail(400, 'カプセルの形式が正しくありません。');
+    const capsuleById = new Map(capsules.map((item) => [item.id, item]));
+    const checked = new Set<string>();
+    for (const capsule of capsules) {
+      let child = capsule;
+      const path = new Set<string>();
+      while (child.replyToId && !checked.has(child.id)) {
+        const parent = capsuleById.get(child.replyToId);
+        if (
+          !parent?.openedDate ||
+          parent.habitId !== child.habitId ||
+          path.has(child.id) ||
+          child.kind !== 'letter' ||
+          child.recipientId ||
+          child.authorType !== 'self'
+        )
+          fail(400, '往復書簡のつながりが正しくありません。');
+        path.add(child.id);
+        child = parent;
+      }
+      for (const id of path) checked.add(id);
+    }
     if (
       !Array.isArray(ticketLog) ||
       !ticketLog.every(

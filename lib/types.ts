@@ -120,6 +120,7 @@ export interface Habit {
   freezeGrantStreaks: unknown[];
 }
 interface CapsuleMeta {
+  replyToId?: string;
   recipientId?: string;
   id: string;
   habitId: string;
@@ -299,6 +300,7 @@ export type CapsuleView =
       promise: PromiseParties;
       undelivered: true;
       title?: never;
+      replyToId?: never;
     });
 export interface Report {
   range: 'week' | 'month';

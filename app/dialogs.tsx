@@ -4,7 +4,7 @@ import { weekdayOptions } from './labels';
 import type { Action, Preview } from './ui-types';
 import { useState, useRef, useEffect } from 'react';
 
-function PeriodSelect({
+export function PeriodSelect({
   habit,
   disabled,
 }: {

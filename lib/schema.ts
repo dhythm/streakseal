@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   integer,
@@ -100,6 +101,7 @@ export const checkins = pgTable(
   (table) => [primaryKey({ columns: [table.habitId, table.periodKey] })],
 );
 export const capsules = pgTable('capsules', {
+  replyToId: text('reply_to_id').references((): AnyPgColumn => capsules.id),
   recipientId: text('recipient_id').references(() => users.id),
   id: text().primaryKey(),
   habitId: habitId(),
@@ -170,6 +172,7 @@ export const ddl = [
   sql`ALTER TABLE checkins ADD COLUMN IF NOT EXISTS "viaRepair" boolean NOT NULL DEFAULT false`,
   sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS "repairLockedPeriod" text`,
   sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS recipient_id text REFERENCES users DEFERRABLE INITIALLY DEFERRED`,
+  sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS reply_to_id text REFERENCES capsules DEFERRABLE INITIALLY DEFERRED`,
   sql`CREATE TABLE IF NOT EXISTS wallet (id integer PRIMARY KEY CHECK (id = 1), spins bigint NOT NULL, "freeze" bigint NOT NULL, advance bigint NOT NULL, hint bigint NOT NULL)`,
   sql`CREATE TABLE IF NOT EXISTS wallet_log (position integer PRIMARY KEY, date text NOT NULL, ticket text NOT NULL, action text, label text NOT NULL)`,
   sql`CREATE TABLE IF NOT EXISTS gacha_history (position integer PRIMARY KEY, date text NOT NULL, prize text NOT NULL)`,

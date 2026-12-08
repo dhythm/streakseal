@@ -295,6 +295,9 @@ main { padding-bottom: 72px; }
 .memory { padding: 22px 0; border-top: 1px solid var(--frost-deep); display: grid; gap: 8px; overflow-wrap: anywhere; }
 .memory h3 { font: 700 var(--t-xl)/1.45 var(--font-display); letter-spacing: .04em; }
 .memory-streak { font-size: var(--t-xs); color: var(--lamp-deep); }
+.correspondence { display: grid; gap: 4px; margin-block: 8px; padding-inline-start: 12px; border-inline-start: 2px solid var(--lamp); font-size: var(--t-xs); overflow-wrap: anywhere; }
+.correspondence a { color: var(--ink); text-decoration: underline; }
+.reply-button { justify-self: start; margin-block: 6px; }
 
 /* ── 振り返り ───────────────────────── */
 .segmented { display: inline-flex; padding: 3px; border-radius: var(--r-pill); background: var(--glass); }

@@ -91,6 +91,7 @@ async function load(tx: Transaction): Promise<Database> {
       createdDate,
       openedDate,
       ...(authorType !== null && { authorType }),
+      ...(row.replyToId !== null && { replyToId: row.replyToId }),
       ...(row.recipientId !== null && { recipientId: row.recipientId }),
       ...(hintRevealed !== null && { hintRevealed }),
     };
@@ -237,10 +238,13 @@ function rows(data: Database) {
     follows: data.follows,
     cheers: ordered(data.cheers),
     notifications: newestFirst(data.notifications),
-    capsules: ordered(data.capsules).map(({ recipientId, ...capsule }) => ({
-      ...capsule,
-      recipient_id: recipientId,
-    })),
+    capsules: ordered(data.capsules).map(
+      ({ recipientId, replyToId, ...capsule }) => ({
+        ...capsule,
+        reply_to_id: replyToId,
+        recipient_id: recipientId,
+      }),
+    ),
     supportRequests: newestFirst(data.supportRequests),
     checkins: data.habits.flatMap(({ id: habitId }) =>
       [

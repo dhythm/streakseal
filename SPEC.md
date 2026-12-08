@@ -43,6 +43,7 @@
   - `locked`: today >= openDate だが上記の継続条件を満たさない。body は返さない。代わりに `missedCount`（欠けた周期数）と `firstMissedDate`（最初に途切れた周期の開始日）を返し、「あと○周期続けていれば開けられた」が分かるようにする。
   - `opened`: `POST /api/capsules/:id/open` で開封済み。body と、その期間のチェックイン履歴（周期キー一覧＋各周期のチェック有無）を返す。open は openable のときだけ成功し、それ以外は 409 を返す。
 - 一覧API `GET /api/capsules` と `GET /api/habits` は上記ルールに従い body を出し分けること（封印中・封印確定のカプセルの body がレスポンスJSONに含まれないことが重要）。
+- 往復書簡：`POST /api/capsules` に `replyToId` を指定すると、自分の習慣の開封済みカプセルへ、同じ習慣の手紙として返事を封印できる。返信元と返事は一覧から相互にたどれ、開封アーカイブでは同じ書簡を開封順に読み返せる。本文の公開条件は通常の手紙と同じ。
 
 ### API一覧
 - `GET /api/state`
