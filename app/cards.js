@@ -1,19 +1,24 @@
-import { Icon } from './art';
+import { Frost, Icon } from './art';
 import { dateLabel, periodLabel, frequency, timelineStates, capsuleLabels } from './labels';
 
-function Timeline({ timeline }) {
-  return <div className="timeline"><strong>習慣タイムライン</strong>
-    <ol className="timeline-band" aria-label="古い周期から順に表示">{timeline.map(({ periodKey, state, events }) => {
+const habitIcons = { run: 'run', english: 'book', early: 'sun' };
+const statusLabels = { sealed: '封印中', openable: '開封できます', opened: '開封済み', locked: '未開封のまま封印' };
+
+function Timeline({ timeline, name }) {
+  return <div className="timeline">
+    <ol className="timeline-band" aria-label={`${name}のタイムライン（古い周期から順に表示）`}>{timeline.map(({ periodKey, state, events }) => {
       const label = [`${periodKey}：${timelineStates[state]}`, ...events.map(event => `${event.title}を${event.type === 'created' ? '作成' : '開封'}`)].join('\n');
-      return <li key={periodKey} className={`timeline-cell ${state}`} title={label} aria-label={label}>{events.length ? '•' : ''}</li>;
+      return <li key={periodKey} className={`timeline-cell ${state}${events.length ? ' has-event' : ''}`} title={label} aria-label={label} />;
     })}</ol>
-    <div className="timeline-legend">{Object.entries(timelineStates).map(([state, label]) => <span key={state}><i className={`timeline-cell ${state}`} />{label}</span>)}<span>• カプセルの出来事</span></div>
   </div>;
+}
+
+export function TimelineLegend() {
+  return <ul className="timeline-legend" aria-label="タイムラインの凡例">{Object.entries(timelineStates).map(([state, label]) => <li key={state}><i className={`timeline-cell ${state}`} />{label}</li>)}<li><i className="timeline-cell has-event" />カプセルの出来事</li></ul>;
 }
 
 export function HabitCard({ habit, wallet, first, last, action }) {
   const [freq, unit, current] = frequency[habit.frequency];
-  const [symbol, theme] = new Map([['run',['run','mint']], ['english',['book','blue']], ['early',['sun','peach']]]).get(habit.id) || ['leaf','mint'];
   const active = habit.status === 'active';
   const next = habit.nextMilestone;
   const label = key => periodLabel(key, habit.frequency);
@@ -22,43 +27,107 @@ export function HabitCard({ habit, wallet, first, last, action }) {
   const offerAdvance = active && wallet.advance > 0;
   const perform = (path, data, message) => action(`habits/${habit.id}/${path}`, data, message);
   const move = direction => perform('move', { direction }, '習慣を並び替えました');
-  return <article className="panel habit">
-    <div className="cardtop"><span className={`iconbox ${theme}`}><Icon name={symbol} /></span><span className="freq">{freq}</span></div><h3>{habit.name}</h3>
-    <div className="streak"><span className={`status ${active ? 'green' : 'gray'}`}><i />{active ? '継続中' : '継続終了'}</span><span>{active ? <>継続 <b>{habit.currentStreak}</b> {unit}</> : `${dateLabel(habit.brokePeriod)}に途切れた`}</span></div>
-    <div className="milestone-progress">{next ? <>次の節目 {next.target}{unit}まで あと{next.remaining}周期（自己ベスト{habit.maxStreak}周期）<progress aria-label="次の節目までの進捗" value={habit.maxStreak} max={next.target} /></> : '全ての節目を達成済み'}</div>
-    <button className="checkin" data-check={habit.id} disabled={habit.checkedCurrentPeriod} onClick={() => perform('checkin', {}, 'チェックインしました。ガチャが回せます')}><Icon name="check" />{habit.checkedCurrentPeriod ? '済み' : current + 'やった'}</button>
-    {(used || target || habit.nextPeriodPrechecked || offerAdvance) && <div className="freeze-panel">
-      {used && <span>お休み券 使用済み: {used}</span>}
-      {target && (wallet.freeze > 0 ? <button data-freeze={habit.id} data-period={target} onClick={() => perform('freeze', { periodKey: target }, 'お休み券でカバーしました')}>{label(target)}をお休み券でカバーする</button> : <span>お休み券がありません</span>)}
-      {habit.nextPeriodPrechecked ? <span className="status green">次の周期は前倒し済み</span> : offerAdvance && <button data-advance={habit.id} onClick={() => perform('advance-checkin', {}, '次の周期を前倒ししました')}>前倒しクリア券で次の周期を先にやる</button>}
-    </div>}
-    <Timeline timeline={habit.timeline} />
-    <div className="habit-tools"><button data-move={habit.id} data-direction="up" aria-label={`${habit.name}を上へ移動`} disabled={first} onClick={() => move('up')}>↑</button><button data-move={habit.id} data-direction="down" aria-label={`${habit.name}を下へ移動`} disabled={last} onClick={() => move('down')}>↓</button><button data-archive={habit.id} onClick={() => perform('archive', {}, '習慣をアーカイブしました')}>アーカイブする</button></div>
+  return <article className={`habit${active ? '' : ' is-broken'}`}>
+    <div className="habit-id">
+      <span className="habit-icon"><Icon name={habitIcons[habit.id] || 'leaf'} /></span>
+      <div><h3>{habit.name}</h3><p className="habit-sub"><span className="freq">{freq}</span><span className={`status ${active ? 'is-on' : 'is-off'}`}>{active ? '継続中' : `${dateLabel(habit.brokePeriod)}に途切れた`}</span></p></div>
+    </div>
+    <div className="habit-streak" aria-label={active ? `継続 ${habit.currentStreak}${unit}` : '継続終了'}>
+      <span className="streak-num">{active ? habit.currentStreak : '—'}</span><span className="streak-unit">{active ? `${unit}継続` : '継続終了'}</span>
+    </div>
+    <div className="habit-track">
+      <Timeline timeline={habit.timeline} name={habit.name} />
+      <div className="milestone-progress">{next ? <><span>次の節目 {next.target}{unit}まで あと{next.remaining}周期（自己ベスト{habit.maxStreak}周期）</span><progress aria-label="次の節目までの進捗" value={habit.maxStreak} max={next.target} /></> : <span>すべての節目を達成しました</span>}</div>
+    </div>
+    <button className={`checkin${habit.checkedCurrentPeriod ? ' is-done' : ''}`} data-check={habit.id} disabled={habit.checkedCurrentPeriod} onClick={() => perform('checkin', {}, 'チェックインしました。ガチャが回せます')}><Icon name="check" />{habit.checkedCurrentPeriod ? '済み' : current + 'やった'}</button>
+    <div className="habit-foot">
+      {(used || target || habit.nextPeriodPrechecked || offerAdvance) && <div className="freeze-panel">
+        {used && <span className="note"><Icon name="snow" />お休み券 使用済み：{used}</span>}
+        {target && (wallet.freeze > 0 ? <button className="quiet" data-freeze={habit.id} data-period={target} onClick={() => perform('freeze', { periodKey: target }, 'お休み券でカバーしました')}><Icon name="snow" />{label(target)}をお休み券でカバーする</button> : <span className="note">お休み券がありません</span>)}
+        {habit.nextPeriodPrechecked ? <span className="note is-on">次の周期は前倒し済み</span> : offerAdvance && <button className="quiet" data-advance={habit.id} onClick={() => perform('advance-checkin', {}, '次の周期を前倒ししました')}>前倒しクリア券で次の周期を先にやる</button>}
+      </div>}
+      <div className="habit-tools">
+        <button className="icon-btn" data-move={habit.id} data-direction="up" aria-label={`${habit.name}を上へ移動`} disabled={first} onClick={() => move('up')}><Icon name="up" /></button>
+        <button className="icon-btn" data-move={habit.id} data-direction="down" aria-label={`${habit.name}を下へ移動`} disabled={last} onClick={() => move('down')}><Icon name="down" /></button>
+        <button className="quiet" data-archive={habit.id} onClick={() => perform('archive', {}, '習慣をアーカイブしました')}>アーカイブする</button>
+      </div>
+    </div>
   </article>;
 }
 
-export function MemoryCard({ item, habit }) {
-  return <article className="panel capsule opened"><div className="cardtop"><span className="habit-tag">{habit.name}</span><span className="status purple">{capsuleLabels[item.kind]}</span></div><h3>{item.title}</h3><div className="sender">{periodLabel(item.openedDate, 'daily')} 開封 · {item.openedStreak}周期続けて開封</div><p className="letter">{item.body}</p></article>;
+function frostLines(item) {
+  return item.hintRevealed ? Math.max(1, Math.min(7, Math.ceil(item.bodyLength / 16))) : 4;
 }
 
-export function CapsuleCard({ item, habit, wallet, action }) {
+// ヒーローに置く「次に開く1通」
+export function FeaturedCapsule({ item, habit, open }) {
+  if (!item) return <div className="featured is-empty"><p>まだ封をした手紙がありません。習慣を選んで、未来の自分へ1通書いてみましょう。</p></div>;
+  const openable = item.status === 'openable';
+  return <div className={`featured is-${item.status}`}>
+    <p className="featured-meta"><span>{habit?.name}</span><span>{item.authorName}から</span></p>
+    <h2 className="featured-title">{item.title}</h2>
+    <Frost lines={frostLines(item)} density={openable ? 'thin' : 'sealed'} />
+    {openable
+      ? <div className="featured-foot"><p>続けた日々がそろいました。</p><button className="lamp" onClick={open}>カプセルを開封</button></div>
+      : <div className="featured-foot"><p className="countdown"><span>あと</span><strong>{item.remainingDays}</strong><span>日</span></p><p>{dateLabel(item.openDate)}に開封予定。それまで続けると、この霜が溶けます。</p></div>}
+  </div>;
+}
+
+export function MemoryCard({ item, habit }) {
+  return <article className="memory">
+    <p className="memory-meta"><span>{periodLabel(item.openedDate, 'daily')} 開封</span><span>{habit.name}</span><span>{capsuleLabels[item.kind]}</span></p>
+    <h3>{item.title}</h3>
+    <p className="letter">{item.body}</p>
+    <p className="memory-streak">{item.openedStreak}周期続けて開封</p>
+  </article>;
+}
+
+export function CapsuleCard({ item, habit, wallet, action, thawing, onOpened, compact }) {
   const milestone = item.kind === 'milestone';
   const anniversary = item.kind === 'anniversary';
-  const [label, tone] = {sealed:['封印中','purple'],openable:['開封できます','green'],opened:['開封済み','green'],locked:['未開封のまま封印','gray']}[item.status];
-  const perform = (path, message) => action(`capsules/${item.id}/${path}`, {}, message);
-  let details;
-  if (item.status === 'sealed') details = milestone ? `${item.milestoneTarget}周期続くと開きます（現在${item.progressPeriods}周期／あと${item.remainingPeriods}周期）` : <>
-    <strong className="countdown">あと{item.remainingDays}日</strong><span>（{item.remainingPeriods}周期）で開封</span>
-    {anniversary && (item.onTrack ? <span className="status green">継続中</span> : <p>欠けあり：お休み券で補える場合があります。</p>)}
-    {item.hintRevealed ? <p className="freeze-hint">本文は{item.bodyLength}文字です</p> : wallet.hint > 0 && <button data-hint={item.id} onClick={() => perform('hint','手紙の文字数を確認しました')}>ヒント券で文字数をのぞく</button>}
+  const perform = (path, message, completed) => action(`capsules/${item.id}/${path}`, {}, message, completed);
+  let body;
+  if (item.status === 'sealed') body = <>
+    {!compact && <Frost lines={frostLines(item)} />}
+    {milestone
+      ? <p className="countdown"><span>あと</span><strong>{item.remainingPeriods}</strong><span>周期</span></p>
+      : <p className="countdown"><span>あと</span><strong>{item.remainingDays}</strong><span>日（{item.remainingPeriods}周期）で開封</span></p>}
+    {milestone && <p className="detail">{item.milestoneTarget}周期続くと開きます（現在{item.progressPeriods}周期）</p>}
+    {anniversary && (item.onTrack ? <p className="detail is-on">ここまで欠けなく続いています</p> : <p className="detail">欠けがあります。お休み券で補える場合があります。</p>)}
+    {!milestone && (item.hintRevealed ? <p className="detail freeze-hint">本文は{item.bodyLength}文字です</p> : wallet.hint > 0 && <button className="quiet" data-hint={item.id} onClick={() => perform('hint', '手紙の文字数を確認しました')}>ヒント券で文字数をのぞく</button>)}
   </>;
-  if (item.status === 'openable') details = <button className="primary" data-open={item.id} onClick={() => perform('open','カプセルを開封しました')}>カプセルを開封</button>;
-  if (item.status === 'locked') details = <><b>あと{item.missedCount}{frequency[habit.frequency][1]}続けていれば…</b><p>{dateLabel(item.firstMissedDate)}の周期に途切れていなければ、{dateLabel(item.openDate)}に開けられました。</p>{item.rescuable && <p className="freeze-hint">お休み券でカバーすれば、開封できるようになります。</p>}</>;
-  if (item.status === 'opened') details = <><p className="letter">{item.body}</p><details><summary>チェックイン履歴 · {item.history.length}周期</summary>{item.history.map(row => <span className="record" key={row.periodKey}>{row.periodKey} {row.viaFreeze ? '❄ お休み券' : row.viaAdvance ? '✓ 前倒し' : row.checked ? '✓' : '−'}</span>)}</details></>;
-  return <article className={`panel capsule ${item.status}`}><div className="cardtop"><span className={`status ${tone}`}><Icon name={['sealed','locked'].includes(item.status) ? 'lock' : 'mail'} />{label}</span>{(milestone || anniversary) && <span className="freq">{capsuleLabels[item.kind]}</span>}<span className="habit-tag">{habit.name}</span></div><h3>{item.title}</h3><div className="sender"><Icon name="mail" /> {item.authorName}から</div><div className="capsulefoot">{!milestone && <div><Icon name="calendar" /> {anniversary ? `${dateLabel(item.openDate)}の記念日に開封予定` : `開封予定日：${dateLabel(item.openDate)}`}</div>}<div>{details}</div></div></article>;
+  if (item.status === 'openable') body = <>
+    {!compact && <Frost lines={frostLines(item)} density="thin" />}
+    <button className="lamp" data-open={item.id} onClick={() => perform('open', 'カプセルを開封しました', () => onOpened(item.id))}>カプセルを開封</button>
+  </>;
+  if (item.status === 'locked') body = <>
+    <Frost lines={4} density="dead" />
+    <p className="locked-lead">あと{item.missedCount}{frequency[habit.frequency][1]}続けていれば…</p>
+    <p className="detail">{dateLabel(item.firstMissedDate)}の周期に途切れていなければ、{dateLabel(item.openDate)}に開けられました。</p>
+    {item.rescuable && <p className="detail freeze-hint">お休み券でカバーすれば、開封できるようになります。</p>}
+  </>;
+  if (item.status === 'opened' && compact) body = <p className="detail">{periodLabel(item.openedDate, 'daily')}に開封。本文は思い出で読み返せます。</p>;
+  else if (item.status === 'opened') body = <>
+    <p className="letter">{item.body}</p>
+    <details className="history"><summary>チェックイン履歴（{item.history.length}周期）</summary>
+      <ul>{item.history.map(row => <li key={row.periodKey} className={`record ${row.viaFreeze ? 'freeze' : row.viaAdvance ? 'advance' : row.checked ? 'done' : 'missed'}`}>{row.periodKey}<span>{row.viaFreeze ? '❄ お休み券' : row.viaAdvance ? '✓ 前倒し' : row.checked ? '✓' : '−'}</span></li>)}</ul>
+    </details>
+  </>;
+  return <article className={`capsule is-${item.status}${thawing ? ' is-thawing' : ''}${compact ? ' is-compact' : ''}`}>
+    <p className="capsule-meta"><span className="state"><Icon name={['sealed', 'locked'].includes(item.status) ? 'lock' : 'mail'} />{statusLabels[item.status]}</span>{(milestone || anniversary) && <span className="kind">{capsuleLabels[item.kind]}</span>}<span className="habit-name">{habit.name}</span></p>
+    <h3>{item.title}</h3>
+    <p className="from">{item.authorName}から</p>
+    <div className="capsule-body">{body}</div>
+    {!milestone && <p className="capsule-date"><Icon name="calendar" />{anniversary ? `${dateLabel(item.openDate)}の記念日に開封予定` : `開封予定日：${dateLabel(item.openDate)}`}</p>}
+  </article>;
 }
 
 export function RequestCard({ request, preview }) {
   const pending = request.status === 'pending';
-  return <article className="panel capsule"><div className="cardtop"><span className="habit-tag">{request.habitName}</span><span className={`status ${pending ? 'purple' : 'green'}`}>{pending ? '依頼中' : '応援が届いた'}</span></div><p className="letter">{request.note}</p><div className="capsulefoot">作成日：{periodLabel(request.createdDate,'daily')}{pending && <><span>{request.mockUrl}</span><button data-preview={request.token} onClick={() => preview(request)}>相手の画面をプレビュー</button></>}</div></article>;
+  return <article className="request">
+    <p className="capsule-meta"><span className={`state${pending ? '' : ' is-on'}`}>{pending ? '依頼中' : '応援が届いた'}</span><span className="habit-name">{request.habitName}</span></p>
+    <p className="request-note">{request.note}</p>
+    <p className="detail">作成日：{periodLabel(request.createdDate, 'daily')}</p>
+    {pending && <div className="request-foot"><code>{request.mockUrl}</code><button className="quiet" data-preview={request.token} onClick={() => preview(request)}>相手の画面をプレビュー</button></div>}
+  </article>;
 }

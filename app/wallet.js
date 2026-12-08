@@ -1,16 +1,31 @@
 import { Icon } from './art';
 import { dateLabel, ticketNames, prizeNames } from './labels';
 
+const ticketHelp = { freeze: '過去の欠けを1周期補う', advance: '次の周期を先にチェック', hint: '封印中の手紙の文字数を見る', spin: 'チェックインで1回ふえる' };
+
 export function Wallet({ wallet, history, prize, spinning, spin }) {
   const limits = wallet?.nearLimit || [];
-  return <section className="panel wallet" aria-labelledby="walletTitle">
-    <div className="wallet-row"><h2 id="walletTitle"><span data-icon="ticket"><Icon name="ticket" /></span>チケット</h2>
-      <div className="balances" id="balances">{wallet && Object.entries(ticketNames).map(([key,name]) => <span className="freq" key={key}>{name} ×{wallet[key === 'spin' ? 'spins' : key]}</span>)}</div>
-      <button className="primary" id="spin" disabled={spinning || !wallet?.spins} onClick={spin}>ガチャを回す</button>
+  return <section className="wallet" id="tickets" aria-labelledby="walletTitle">
+    <div className="wallet-head">
+      <h2 id="walletTitle">チケット</h2>
+      <p>チェックインするたびに、ガチャを1回まわせます。</p>
+    </div>
+    <ul className="stubs" id="balances">{wallet && Object.entries(ticketNames).map(([key, name]) => {
+      const count = wallet[key === 'spin' ? 'spins' : key];
+      return <li key={key} className={`stub stub-${key}${count ? '' : ' is-empty'}`}>
+        <span className="stub-name">{name}</span>
+        <span className="stub-count"><strong>{count}</strong>{wallet.limits[key] && <small>／{wallet.limits[key]}</small>}</span>
+        <span className="stub-help">{ticketHelp[key]}</span>
+      </li>;
+    })}</ul>
+    <div className="gacha">
+      <button className="ink" id="spin" disabled={spinning || !wallet?.spins} onClick={spin}><Icon name="ticket" />ガチャを回す</button>
+      <p id="spinResult" role="status" aria-busy={prize?.rolling || undefined} className={prize?.rolling ? 'is-rolling' : undefined}>{prize && (prize.rolling ? prize.name : <>ガチャ結果：<strong key={prize.name + history.length}>{prize.name}！</strong></>)}</p>
     </div>
     <p id="limitNote" hidden={!limits.length}>{limits.length > 0 && limits.map(key => wallet[key] >= wallet.limits[key] ? `${ticketNames[key]}は上限に達しています。` : `${ticketNames[key]}は上限まであと1枚です。`).join('') + '上限の券に当選すると「もう一回」に変わります。'}</p>
-    <p id="spinResult" role="status" aria-busy={prize?.rolling || undefined}>{prize && (prize.rolling ? prize.name : <>ガチャ結果：<strong>{prize.name}！</strong></>)}</p>
-    <div id="gachaHistory" hidden={!history.length}><h3>ガチャ履歴</h3><ol id="gachaResults">{history.slice(0,5).map(({date,prize}, index) => <li key={index}>{dateLabel(date)} · {prizeNames[prize]}</li>)}</ol></div>
-    <ul id="ticketLog" aria-label="最近のチケット履歴">{wallet?.log.slice(0,5).map((entry,index) => <li key={index}>{dateLabel(entry.date)} · {ticketNames[entry.ticket]} {entry.action === 'gain' ? '+1' : '−1'} · {entry.label}</li>)}</ul>
+    <div className="wallet-logs">
+      <div id="gachaHistory" hidden={!history.length}><h3>ガチャ履歴</h3><ol id="gachaResults">{history.slice(0, 5).map(({ date, prize }, index) => <li key={index}><time>{dateLabel(date)}</time>{prizeNames[prize]}</li>)}</ol></div>
+      {wallet?.log.length > 0 && <div><h3>最近のチケット履歴</h3><ul id="ticketLog">{wallet.log.slice(0, 5).map((entry, index) => <li key={index}><time>{dateLabel(entry.date)}</time><span className={entry.action === 'gain' ? 'gain' : 'use'}>{ticketNames[entry.ticket]} {entry.action === 'gain' ? '+1' : '−1'}</span><span className="log-label">{entry.label}</span></li>)}</ul></div>}
+    </div>
   </section>;
 }

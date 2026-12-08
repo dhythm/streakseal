@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { HeroArt, Icon } from './art';
-import { CapsuleCard, HabitCard, MemoryCard, RequestCard } from './cards';
+import { Icon } from './art';
+import { CapsuleCard, FeaturedCapsule, HabitCard, MemoryCard, RequestCard, TimelineLegend } from './cards';
 import { Dialogs } from './dialogs';
 import { dateLabel, prizeNames } from './labels';
 import { Review } from './review';
@@ -17,14 +17,17 @@ async function api(path, data) {
   return result;
 }
 
-function Heading({ eyebrow, title, count, children }) {
-  return <div className="sectionhead"><div><div className="eyebrow">{eyebrow}</div><h2>{title}{count && <> <small id={count.id}>{count.value}</small></>}</h2></div>{children}</div>;
+function Heading({ title, count, children }) {
+  return <div className="sectionhead"><h2>{title}{count && <small id={count.id}>{count.value}</small>}</h2>{children}</div>;
 }
+
+const sections = [['#habits', '習慣'], ['#capsules', 'カプセル'], ['#archive', '思い出'], ['#review', '振り返り']];
 
 export default function Dashboard() {
   const [dashboard, setDashboard] = useState(null);
   const [notice, setNotice] = useState({});
-  const [selected, setSelected] = useState('#top');
+  const [selected, setSelected] = useState('');
+  const [thawing, setThawing] = useState(null);
   const [prize, setPrize] = useState(null);
   const [spinning, setSpinning] = useState(false);
   const [preview, setPreview] = useState({ sequence: 0 });
@@ -66,7 +69,7 @@ export default function Dashboard() {
 
   useEffect(() => {
     let mounted = true;
-    const navState = () => setSelected(location.hash === '#capsules' ? '#capsules' : '#top');
+    const navState = () => setSelected(location.hash);
     window.addEventListener('hashchange', navState);
     navState();
     refresh().catch(err => { if (mounted) notify(err.message); });
@@ -129,30 +132,59 @@ export default function Dashboard() {
   function reset() {
     if (!busy.current && confirm('追加したデータを削除し、初期状態に戻しますか？')) action('demo/reset', {}, '初期状態に戻しました', () => setPrize(null));
   }
-  const dialogButton = (id, label) => <button className="primary" data-dialog={id} onClick={() => !busy.current && dialogs.current[id].showModal()}>{label}</button>;
+  const dialogButton = (id, label, className = 'ink') => <button className={className} data-dialog={id} onClick={() => !busy.current && dialogs.current[id].showModal()}><Icon name="plus" />{label}</button>;
   const { state, habits = [], capsules = [], wallet, requests = [], history = [] } = dashboard || {};
   const active = habits.filter(habit => !habit.archived);
   const archived = habits.filter(habit => habit.archived);
   const byId = new Map(habits.map(habit => [habit.id, habit]));
   const opened = capsules.filter(item => item.status === 'opened').sort((first, second) => second.openedDate.localeCompare(first.openedDate));
+  const openable = capsules.filter(item => item.status === 'openable');
+  const sealed = capsules.filter(item => item.status === 'sealed');
+  const order = { openable: 0, sealed: 1, locked: 2, opened: 3 };
+  const byStatus = (first, second) => order[first.status] - order[second.status];
+  const letters = capsules.filter(item => item.kind !== 'milestone').sort(byStatus);
+  const milestones = capsules.filter(item => item.kind === 'milestone').sort(byStatus);
+  const capsuleCard = (item, compact) => <CapsuleCard key={item.id} item={item} habit={byId.get(item.habitId)} wallet={wallet} action={action} thawing={thawing === item.id} onOpened={onOpened} compact={compact} />;
+  const featured = openable.find(item => item.kind !== 'milestone') || openable[0] || sealed.filter(item => item.kind !== 'milestone').sort((first, second) => first.remainingDays - second.remainingDays)[0];
+  const onOpened = id => setThawing(id);
+  const summary = !dashboard ? '' : openable.length ? `開けられる手紙が${openable.length}通あります。` : featured ? `封をした手紙が${sealed.length}通。いちばん近い開封は${featured.remainingDays === 1 ? '明日' : `${featured.remainingDays}日後`}です。` : '最初の手紙を書いて、封をしてみましょう。';
 
   return <>
-    <header><div className="navwrap"><a className="brand" href="#top"><span className="brandmark" data-icon="capsule"><Icon name="capsule" /></span>つづけるカプセル</a><nav>{[['#top','grid','ダッシュボード'],['#capsules','archive','カプセル一覧']].map(([href,icon,label]) => <a key={href} className={selected === href ? 'selected' : undefined} href={href}><span data-icon={icon}><Icon name={icon} /></span>{label}</a>)}</nav></div></header>
-    <main id="top">
-      <section className="hero"><div className="hero-copy"><div className="eyebrow"><i /> HABIT × TIME CAPSULE</div><h1>つづけるカプセル</h1><p>今日の習慣を、未来の自分への手紙に。</p></div><HeroArt /></section>
-      <section className="clock panel"><div className="clockinfo"><span className="iconbox lilac" data-icon="clock"><Icon name="clock" /></span><div><div className="clocklabel">デモ時計 <small>DEMO CLOCK</small></div><strong id="today">{state ? `${state.today.slice(0,4)}年${dateLabel(state.today)}` : '—'}</strong> <span id="offset">{state && `+${state.dayOffset}日`}</span></div></div><div className="clockbuttons">{[[1,'+1日'],[7,'+1週間'],[30,'+1か月']].map(([days,label]) => <button key={days} data-days={days} onClick={() => action('demo/advance', {days}, 'デモ時計を進めました')}>{label}</button>)}<button id="reset" onClick={reset}><span data-icon="reset"><Icon name="reset" /></span>リセット</button></div></section>
-      <Wallet wallet={wallet} history={history} prize={prize} spinning={spinning} spin={spin} />
-      <section id="habits"><Heading eyebrow="MY HABITS" title="習慣" count={{id:'habitCount',value:dashboard && active.length}}>{dialogButton('habitDialog','＋ 習慣を追加')}</Heading>
-        <div className="habitgrid" id="habitList">{active.map(habit => <HabitCard key={habit.id} habit={habit} wallet={wallet} first={habit === habits[0]} last={habit === habits.at(-1)} action={action} />)}</div>
-        <section id="archivedHabits" hidden={!archived.length}><h3>アーカイブ済みの習慣（<span id="archivedHabitCount">{archived.length}</span>件）</h3><div className="habitgrid" id="archivedHabitList">{archived.map(habit => <article className="panel archived-habit" key={habit.id}><strong>{habit.name}</strong><button data-unarchive={habit.id} onClick={() => action(`habits/${habit.id}/unarchive`, {}, '習慣を一覧に戻しました')}>戻す</button></article>)}</div></section>
+    <div className="clockbar" role="region" aria-label="デモ時計">
+      <div className="wrap clockbar-in">
+        <p className="clockinfo"><Icon name="clock" /><span className="clocklabel">デモ時計</span><strong id="today">{state ? `${state.today.slice(0,4)}年${dateLabel(state.today)}` : '—'}</strong><span id="offset">{state && `+${state.dayOffset}日`}</span></p>
+        <div className="clockbuttons">{[[1,'+1日'],[7,'+1週間'],[30,'+1か月']].map(([days,label]) => <button key={days} data-days={days} onClick={() => action('demo/advance', {days}, 'デモ時計を進めました')}>{label}</button>)}<button id="reset" onClick={reset}><Icon name="reset" />リセット</button></div>
+      </div>
+    </div>
+    <header className="masthead"><div className="wrap masthead-in"><a className="brand" href="#top"><span className="brandmark"><Icon name="capsule" /></span>つづけるカプセル</a><nav aria-label="ページ内">{sections.map(([href,label]) => <a key={href} className={selected === href ? 'selected' : undefined} aria-current={selected === href ? 'location' : undefined} href={href}>{label}</a>)}</nav></div></header>
+    <main id="top" className="wrap">
+      <section className="hero" aria-labelledby="heroTitle">
+        <div className="hero-copy">
+          <h1 id="heroTitle"><span>続けた日だけ、</span><span>手紙はひらく。</span></h1>
+          <p className="hero-lead">習慣を決めて、未来の自分への手紙に封をする。続いていれば開封日にひらき、途切れたら封は閉じたまま。書いたあなたにも、それまで本文は読めません。</p>
+          <p className="hero-summary" aria-live="polite">{summary}</p>
+        </div>
+        <FeaturedCapsule item={featured} habit={featured && byId.get(featured.habitId)} open={() => featured && action(`capsules/${featured.id}/open`, {}, 'カプセルを開封しました', () => onOpened(featured.id))} />
       </section>
-      <section id="capsules"><Heading eyebrow="TIME CAPSULES" title="カプセル" count={{id:'capsuleCount',value:dashboard && capsules.length}}>{dialogButton('capsuleDialog','＋ カプセルを作成')}</Heading><div className="capsulegrid" id="capsuleList">{capsules.map(item => <CapsuleCard key={item.id} item={item} habit={byId.get(item.habitId)} wallet={wallet} action={action} />)}</div></section>
-      <section id="archive"><Heading eyebrow="MEMORIES" title="開封アーカイブ（思い出）" /><div className="capsulegrid" id="archiveList">{opened.length ? opened.map(item => <MemoryCard key={item.id} item={item} habit={byId.get(item.habitId)} />) : dashboard && <p>まだ開封したカプセルはありません</p>}</div></section>
+      <Wallet wallet={wallet} history={history} prize={prize} spinning={spinning} spin={spin} />
+      <section id="habits" className="section"><Heading title="習慣" count={{id:'habitCount',value:dashboard && active.length}}>{dialogButton('habitDialog','習慣を追加')}</Heading>
+        <div className="habitlist" id="habitList">{active.map(habit => <HabitCard key={habit.id} habit={habit} wallet={wallet} first={habit === habits[0]} last={habit === habits.at(-1)} action={action} />)}</div>
+        {active.length > 0 && <TimelineLegend />}
+        {dashboard && !active.length && <p className="empty">習慣を追加すると、ここで毎日のチェックインができます。</p>}
+        <section id="archivedHabits" hidden={!archived.length}><h3>アーカイブ済みの習慣（<span id="archivedHabitCount">{archived.length}</span>件）</h3><ul id="archivedHabitList">{archived.map(habit => <li className="archived-habit" key={habit.id}><span>{habit.name}</span><button className="quiet" data-unarchive={habit.id} onClick={() => action(`habits/${habit.id}/unarchive`, {}, '習慣を一覧に戻しました')}>戻す</button></li>)}</ul></section>
+      </section>
+      <section id="capsules" className="section"><Heading title="カプセル" count={{id:'capsuleCount',value:dashboard && capsules.length}}>{dialogButton('capsuleDialog','カプセルを作成')}</Heading><div id="capsuleList">
+        <div className="capsulegrid">{letters.map(item => capsuleCard(item, false))}</div>
+        {milestones.length > 0 && <div className="milestones"><h3>節目カプセル</h3><p className="detail">習慣を作ると届く、10・30・100・365周期のごほうびです。自己ベストが届いた節目から開けられます。</p><div className="capsulegrid is-milestones">{milestones.map(item => capsuleCard(item, true))}</div></div>}
+      </div></section>
+      <section id="archive" className="section"><Heading title="開封アーカイブ（思い出）" /><div className="memories" id="archiveList">{opened.length ? opened.map(item => <MemoryCard key={item.id} item={item} habit={byId.get(item.habitId)} />) : dashboard && <p className="empty">まだ開封したカプセルはありません。開封した手紙は、ここで読み返せます。</p>}</div></section>
       <Review range={range} selectRange={key => !busy.current && refreshReview(key)} {...review} />
-      <section id="supportRequests"><Heading eyebrow="SUPPORT REQUESTS" title="応援リクエスト">{dialogButton('requestDialog','応援を頼む')}</Heading><p className="warning">リンクはダミーです。プレビューで相手役を体験できます。</p><div className="capsulegrid" id="requestList">{requests.map(request => <RequestCard key={request.token} request={request} preview={() => !busy.current && setPreview(old => ({ request, sequence: old.sequence + 1 }))} />)}</div></section>
-      <section id="data"><Heading eyebrow="DATA" title="データ" /><p className="warning">エクスポートファイルには封印中の手紙の本文も含まれます。自分のバックアップ用として大切に扱ってください。</p><div className="clockbuttons"><button id="exportData" onClick={downloadBackup}>記録をエクスポート（JSON）</button><button id="importData" onClick={() => !busy.current && backupFile.current.click()}>記録をインポート</button></div><input id="backupFile" ref={backupFile} type="file" accept=".json" hidden onChange={importBackup} /></section>
+      <div className="aside-sections">
+        <section id="supportRequests" className="section"><Heading title="応援リクエスト">{dialogButton('requestDialog','応援を頼む','quiet')}</Heading><p className="warning">リンクはダミーです。プレビューで相手役を体験できます。</p><div className="requests" id="requestList">{requests.map(request => <RequestCard key={request.token} request={request} preview={() => !busy.current && setPreview(old => ({ request, sequence: old.sequence + 1 }))} />)}</div></section>
+        <section id="data" className="section"><Heading title="データ" /><p className="warning">エクスポートファイルには封印中の手紙の本文も含まれます。自分のバックアップ用として大切に扱ってください。</p><div className="data-buttons"><button className="quiet" id="exportData" onClick={downloadBackup}>記録をエクスポート（JSON）</button><button className="quiet" id="importData" onClick={() => !busy.current && backupFile.current.click()}>記録をインポート</button></div><input id="backupFile" ref={backupFile} type="file" accept=".json" hidden onChange={importBackup} /></section>
+      </div>
     </main>
-    <footer>つづけるカプセル <span> / </span> HABIT × TIME CAPSULE</footer><div role="status" id="notice" className={notice.show ? 'show' : undefined}>{notice.message}</div>
+    <footer className="wrap">つづけるカプセル　習慣とタイムカプセル</footer><div role="status" id="notice" className={notice.show ? 'show' : undefined}>{notice.message}</div>
     <Dialogs dialogs={dialogs} active={active} habits={habits} today={state?.today} preview={preview} busy={busy} action={action} />
   </>;
 }
