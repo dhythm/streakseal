@@ -8,6 +8,7 @@ import type {
   Prize,
   Report,
   User,
+  UserProfile,
 } from '../lib/types';
 import type { Preview, PrizeDisplay, ReviewState } from './ui-types';
 import { object } from '../lib/validation';
@@ -49,6 +50,10 @@ async function api<T>(path: string, data?: unknown): Promise<T> {
         : undefined,
     );
   return result as T;
+}
+
+function loadProfile(id: string) {
+  return api<UserProfile>(`users/${encodeURIComponent(id)}/profile`);
 }
 
 export function Heading({
@@ -318,6 +323,7 @@ function useAppState() {
   const active = habits.filter((habit) => !habit.archived);
   return {
     me,
+    loadProfile,
     state,
     dashboard,
     habits,

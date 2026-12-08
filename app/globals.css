@@ -299,6 +299,9 @@ main { padding-bottom: 72px; }
 .review-empty { margin-top: 8px; color: var(--slate); }
 .review-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 20px 0 0; border-block: 1px solid var(--frost); }
 .review-metrics div { padding: 16px 16px 16px 0; }
+@media (min-width: 821px) {
+  .profile-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .review-metrics div + div { padding-left: 16px; border-left: 1px solid var(--frost); }
 .review-metrics dt { font-size: var(--t-xs); color: var(--slate); }
 .review-metrics dd { margin: 6px 0 0; display: flex; align-items: baseline; gap: 4px; color: var(--slate); }

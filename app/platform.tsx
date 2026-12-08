@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Fragment } from 'react';
 import {
   categories,
   type DiscoverItem,
@@ -14,12 +15,51 @@ export type DiscoverFilters = {
   category: string;
 };
 
-function Challenge({ item, action }: { item: DiscoverItem; action?: Action }) {
+function ProfileLink({ id, name }: { id: string; name: string }) {
+  return <Link href={`/users/${encodeURIComponent(id)}`}>{name}</Link>;
+}
+
+export function FollowButton({
+  id,
+  followed,
+  action,
+}: {
+  id: string;
+  followed: boolean;
+  action: Action;
+}) {
+  return (
+    <button
+      className="quiet"
+      aria-pressed={followed}
+      onClick={() =>
+        action(
+          `users/${encodeURIComponent(id)}/${followed ? 'unfollow' : 'follow'}`,
+          {},
+          followed ? 'フォローを解除しました' : 'フォローしました',
+        )
+      }
+    >
+      {followed ? 'フォロー中' : 'フォローする'}
+    </button>
+  );
+}
+
+export function Challenge({
+  item,
+  action,
+}: {
+  item: DiscoverItem;
+  action?: Action;
+}) {
   const [freq, unit, period] = frequency[item.frequency];
   const active = item.status === 'active';
   return (
     <article className="challenge-card">
-      <p className="detail">{item.owner.name}さんの挑戦</p>
+      <p className="detail">
+        <ProfileLink {...item.owner} />
+        さんの挑戦
+      </p>
       <h3>{item.name}</h3>
       <div className="habit-sub">
         <span className="freq platform-badge">{freq}</span>
@@ -47,21 +87,11 @@ function Challenge({ item, action }: { item: DiscoverItem; action?: Action }) {
           >
             {item.cheeredByMe ? '応援しました' : '応援する'}
           </button>
-          <button
-            className="quiet"
-            aria-pressed={item.followedByMe}
-            onClick={() =>
-              action(
-                `users/${item.owner.id}/${item.followedByMe ? 'unfollow' : 'follow'}`,
-                {},
-                item.followedByMe
-                  ? 'フォローを解除しました'
-                  : 'フォローしました',
-              )
-            }
-          >
-            {item.followedByMe ? 'フォロー中' : 'フォローする'}
-          </button>
+          <FollowButton
+            id={item.owner.id}
+            followed={item.followedByMe}
+            action={action}
+          />
         </div>
       )}
     </article>
@@ -151,7 +181,10 @@ function FeedEntry({ item }: { item: FeedItem }) {
     <li>
       <time dateTime={item.date}>{dateLabel(item.date)}</time>
       <div>
-        <small className="detail">{item.userName}さんの挑戦</small>
+        <small className="detail">
+          <ProfileLink id={item.userId} name={item.userName} />
+          さんの挑戦
+        </small>
         <p>{item.text}</p>
       </div>
     </li>
@@ -168,7 +201,13 @@ export function Feed({ data }: { data: FeedData | null }) {
         (data.following.length ? (
           <>
             <p className="detail">
-              フォロー中：{data.following.map((user) => user.name).join('、')}
+              フォロー中：
+              {data.following.map((user, index) => (
+                <Fragment key={user.id}>
+                  {index > 0 && '、'}
+                  <ProfileLink {...user} />
+                </Fragment>
+              ))}
             </p>
             {data.items.length ? (
               <ol className="feed-list">

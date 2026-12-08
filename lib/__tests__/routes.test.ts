@@ -15,6 +15,7 @@ import { SESSION_COOKIE } from '../auth';
 import { POST as login } from '../../app/api/auth/login/route';
 import { POST as logout } from '../../app/api/auth/logout/route';
 import { GET as me } from '../../app/api/auth/me/route';
+import { GET as profile } from '../../app/api/users/[id]/profile/route';
 
 afterAll(closeDatabase);
 
@@ -44,6 +45,25 @@ beforeEach(async () => {
 });
 const post = (body: string) =>
   new Request(url, { method: 'POST', body, headers: { Cookie: cookie } });
+
+it('公開プロフィールAPIはセッションがなくても閲覧でき、封印中の本文を返さない', async () => {
+  const params = { params: Promise.resolve({ id: 'me' }) };
+  const guest = await profile(new Request(url), params);
+  expect(guest.status).toBe(200);
+  const data = await guest.json();
+  expect(data).toMatchObject({ isCurrent: false, followedByMe: false });
+  expect(JSON.stringify(data)).not.toContain('最初の一歩を覚えていますか');
+  expect(await (await profile(get(), params)).json()).toMatchObject({
+    isCurrent: true,
+  });
+  expect(
+    (
+      await profile(new Request(url), {
+        params: Promise.resolve({ id: 'missing' }),
+      })
+    ).status,
+  ).toBe(404);
+});
 
 it('ログアウトでCookieとサーバー側のセッションを失効させる', async () => {
   expect(await (await me(get())).json()).toMatchObject({ user: { id: 'me' } });

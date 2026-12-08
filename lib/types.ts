@@ -58,6 +58,19 @@ export interface DiscoverItem {
   cheeredByMe: boolean;
   followedByMe: boolean;
 }
+export interface UserProfile {
+  user: User;
+  isCurrent: boolean;
+  followers: number;
+  following: number;
+  followedByMe: boolean;
+  habits: DiscoverItem[];
+  stats: {
+    totalCheckedPeriods: number;
+    openedMilestones: number;
+    openedCapsules: number;
+  };
+}
 export interface FeedItem {
   date: string;
   userId: string;

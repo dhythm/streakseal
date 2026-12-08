@@ -107,6 +107,62 @@ it('フィードはフォロー中の公開習慣の開始・開封・応援を�
   expect(await store.discover({ q: 'ミホ' })).toEqual([]);
 });
 
+it('自分のプロフィールでも公開中の習慣だけを一覧と統計に含める', async () => {
+  const profile = await store.userProfile('me');
+  expect(profile.habits.map((habit) => habit.habitId)).toEqual([
+    'run',
+    'english',
+  ]);
+  expect(profile).toMatchObject({
+    isCurrent: true,
+    following: 2,
+    followers: 0,
+    stats: { totalCheckedPeriods: 51, openedMilestones: 1, openedCapsules: 2 },
+  });
+  await store.setHabitVisibility('run', 'private');
+  expect((await store.userProfile('me')).stats).toEqual({
+    totalCheckedPeriods: 11,
+    openedMilestones: 0,
+    openedCapsules: 1,
+  });
+  await store.setHabitArchived('english', true);
+  expect(await store.userProfile('me')).toMatchObject({
+    habits: [],
+    stats: { totalCheckedPeriods: 0, openedMilestones: 0, openedCapsules: 0 },
+  });
+});
+
+it('プロフィールは発見と同じカードを返し、閲覧者とフォロー変更を反映する', async () => {
+  const cards = await store.discover({ q: 'ミホ' });
+  const profile = await store.userProfile('miho');
+  expect(profile).toMatchObject({
+    user: { id: 'miho', name: 'ミホ' },
+    isCurrent: false,
+    followers: 1,
+    following: 0,
+    followedByMe: true,
+  });
+  expect(profile.habits).toHaveLength(cards.length);
+  expect(profile.habits).toEqual(expect.arrayContaining(cards));
+  const guest = await withActor(null, () => store.userProfile('miho'));
+  expect(guest.followedByMe).toBe(false);
+  expect(
+    guest.habits.every((habit) => !habit.cheeredByMe && !habit.followedByMe),
+  ).toBe(true);
+  await store.unfollow('miho');
+  expect(await store.userProfile('miho')).toMatchObject({
+    followers: 0,
+    followedByMe: false,
+  });
+  expect((await store.userProfile('me')).following).toBe(1);
+});
+
+it('存在しないプロフィールは404を返す', async () => {
+  await expect(store.userProfile('missing')).rejects.toMatchObject({
+    status: 404,
+  });
+});
+
 it('フォローと解除は冪等で、集計とフィードに反映される', async () => {
   for (let repeat = 0; repeat < 2; repeat++)
     expect(await store.follow('aoi')).toMatchObject({

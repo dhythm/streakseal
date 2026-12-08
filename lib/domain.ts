@@ -9,6 +9,7 @@ import type {
   Category,
   Visibility,
   User,
+  UserProfile,
   UserSummary,
   DiscoverItem,
   FeedData,
@@ -797,6 +798,60 @@ export function domain(db: Database) {
     signOut(token);
     return null;
   }
+  function discoverItem(
+    habit: Habit,
+    { id, name }: User,
+    today: string,
+    records?: HistoryEntry[],
+  ): DiscoverItem {
+    const { status, currentStreak, maxStreak, checkedCurrentPeriod } =
+      habitViewAt(habit, today, records);
+    return {
+      habitId: habit.id,
+      name: habit.name,
+      frequency: habit.frequency,
+      category: habit.category,
+      owner: { id, name },
+      status,
+      currentStreak,
+      maxStreak,
+      checkedCurrentPeriod,
+      cheerCount: cheerCount(habit.id),
+      cheeredByMe: cheeredByMe(habit.id),
+      followedByMe: followedByMe(id),
+    };
+  }
+  function userProfile(id: string): UserProfile {
+    const user = byId(db.users, id);
+    const { followers, following, followedByMe, isCurrent } = userSummary(user);
+    const { today } = state();
+    let totalCheckedPeriods = 0;
+    const habits = db.habits
+      .filter((habit) => habit.ownerId === id && published(habit))
+      .map((habit) => {
+        const records = history(habit, habit.createdDate, today, true);
+        totalCheckedPeriods += records.filter((row) => row.checked).length;
+        return discoverItem(habit, user, today, records);
+      });
+    const ids = new Set(habits.map((item) => item.habitId));
+    const opened = db.capsules.filter(
+      (capsule) => ids.has(capsule.habitId) && capsule.openedDate,
+    );
+    return {
+      user: profile(user),
+      isCurrent,
+      followers,
+      following,
+      followedByMe,
+      habits,
+      stats: {
+        totalCheckedPeriods,
+        openedMilestones: opened.filter((item) => item.kind === 'milestone')
+          .length,
+        openedCapsules: opened.length,
+      },
+    };
+  }
   function discover({
     q,
     frequency,
@@ -820,32 +875,15 @@ export function domain(db: Database) {
           (category === undefined || category === habit.category),
       )
       .flatMap((habit) => {
-        const { id, name } = byId(db.users, habit.ownerId);
+        const owner = byId(db.users, habit.ownerId);
         if (
           term &&
-          ![habit.name, name, habit.category].some((value) =>
+          ![habit.name, owner.name, habit.category].some((value) =>
             value.toLowerCase().includes(term),
           )
         )
           return [];
-        const { status, currentStreak, maxStreak, checkedCurrentPeriod } =
-          habitViewAt(habit, today);
-        return [
-          {
-            habitId: habit.id,
-            name: habit.name,
-            frequency: habit.frequency,
-            category: habit.category,
-            owner: { id, name },
-            status,
-            currentStreak,
-            maxStreak,
-            checkedCurrentPeriod,
-            cheerCount: cheerCount(habit.id),
-            cheeredByMe: cheeredByMe(habit.id),
-            followedByMe: followedByMe(id),
-          },
-        ];
+        return [discoverItem(habit, owner, today)];
       })
       .sort(
         (first, second) =>
@@ -1187,6 +1225,7 @@ export function domain(db: Database) {
   return {
     state,
     users,
+    userProfile,
     signIn,
     signOut,
     sessionUser,
