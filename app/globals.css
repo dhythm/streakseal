@@ -248,6 +248,9 @@ main { padding-bottom: 72px; }
 .capsule-body { display: grid; gap: 10px; justify-items: start; margin-top: 12px; }
 .capsule-body .frost { width: 100%; }
 .capsule-body .lamp { justify-self: stretch; }
+.group-members { list-style: none; padding: 8px 12px; margin: 8px 0; background: var(--mist); border-radius: var(--r-field); }
+.group-members li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 4px 0; }
+.group-members small { flex-shrink: 0; color: var(--slate); }
 .detail { font-size: var(--t-xs); color: var(--slate); }
 .freeze-hint { color: var(--lamp-deep); }
 .capsule-date { display: flex; align-items: center; gap: 6px; font-size: var(--t-xs); color: var(--slate); margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--frost-deep); }

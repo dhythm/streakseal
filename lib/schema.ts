@@ -13,6 +13,7 @@ import type {
   AppNotification,
   AuthProvider,
   Capsule,
+  GroupCapsule,
   Database,
   Frequency,
   Prize,
@@ -102,6 +103,8 @@ export const checkins = pgTable(
   (table) => [primaryKey({ columns: [table.habitId, table.periodKey] })],
 );
 export const capsules = pgTable('capsules', {
+  groupMembers: jsonb('group_members').$type<GroupCapsule['groupMembers']>(),
+  groupDays: integer('group_days'),
   replyToId: text('reply_to_id').references((): AnyPgColumn => capsules.id),
   recipientId: text('recipient_id').references(() => users.id),
   id: text().primaryKey(),
@@ -176,6 +179,8 @@ export const ddl = [
   sql`ALTER TABLE checkins ADD COLUMN IF NOT EXISTS "viaRepair" boolean NOT NULL DEFAULT false`,
   sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS "repairLockedPeriod" text`,
   sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS "extraConditions" jsonb`,
+  sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS group_members jsonb`,
+  sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS group_days integer`,
   sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS "graduationRecord" jsonb`,
   sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS recipient_id text REFERENCES users DEFERRABLE INITIALLY DEFERRED`,
   sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS reply_to_id text REFERENCES capsules DEFERRABLE INITIALLY DEFERRED`,

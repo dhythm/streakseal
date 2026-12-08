@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { correspondence, ReplyDialog, type Opened } from './correspondence';
 
 export default function CapsulesPage() {
-  const { me, dashboard, habits, action, thawing, onOpened } = useApp();
+  const { me, dashboard, habits, active, action, thawing, onOpened } = useApp();
   const [replyToId, setReplyToId] = useState<string | null>(null);
   if (me === undefined) return null;
   if (me === null) return <LoginPrompt />;
@@ -57,7 +57,7 @@ export default function CapsulesPage() {
       </>
     );
   }
-  const order = { openable: 0, sealed: 1, locked: 2, opened: 3 };
+  const order = { forming: 0, openable: 1, sealed: 2, locked: 3, opened: 4 };
   const byStatus = (first: CapsuleView, second: CapsuleView) =>
     order[first.status] - order[second.status];
   const letters = capsules
@@ -78,6 +78,64 @@ export default function CapsulesPage() {
       onOpened={onOpened}
       compact={compact}
     >
+      {!item.undelivered && item.kind === 'group' && (
+        <>
+          <ul className="group-members" aria-label="共同カプセルのメンバー">
+            {item.groupMembers.map((member) => (
+              <li key={member.userId}>
+                <span>
+                  {member.name}
+                  {member.habitName && ` · ${member.habitName}`}
+                </span>
+                <small>
+                  {
+                    {
+                      pending: '参加待ち',
+                      joined: '参加済み',
+                      active: '継続中',
+                      broken: '未達',
+                    }[member.status]
+                  }
+                </small>
+              </li>
+            ))}
+          </ul>
+          {item.status === 'forming' &&
+            item.groupMembers.some(
+              (member) => member.userId === me.id && !member.habitId,
+            ) &&
+            (active.length ? (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void action(
+                    `capsules/${item.id}/join`,
+                    {
+                      habitId: new FormData(event.currentTarget).get('habitId'),
+                    },
+                    '共同カプセルに参加しました',
+                  );
+                }}
+              >
+                <label>
+                  一緒に続ける自分の習慣
+                  <select name="habitId" required>
+                    {active.map((habit) => (
+                      <option key={habit.id} value={habit.id}>
+                        {habit.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button className="primary">この習慣で参加する</button>
+              </form>
+            ) : (
+              <p className="detail">
+                参加するには、先に自分の習慣を追加してください。
+              </p>
+            ))}
+        </>
+      )}
       {correspondenceActions(item)}
     </CapsuleCard>
   );

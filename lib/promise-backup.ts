@@ -7,6 +7,7 @@ export function backupCapsules(
   privateHabitIds: Set<string>,
 ) {
   const protect = (capsule: Capsule) =>
+    capsule.kind === 'group' ||
     capsule.recipientId ||
     (capsule.kind === 'graduation' && privateHabitIds.has(capsule.habitId));
   const protectedCapsules = capsules.flatMap((capsule, index) =>

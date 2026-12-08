@@ -10,6 +10,7 @@ import type {
   AuthProvider,
   CapsuleView,
   CapsuleState,
+  GroupCapsule,
   ExtraCondition,
   Category,
   Visibility,
@@ -170,6 +171,7 @@ export function domain(db: Database, backupKey: Buffer) {
   function state() {
     const today = addDays(realToday(), db.dayOffset);
     if (today > db.settledDate) {
+      const previous = db.settledDate;
       const due = [];
       for (const habit of db.habits) {
         if (habit.graduatedAt) continue;
@@ -183,6 +185,15 @@ export function domain(db: Database, backupKey: Buffer) {
           due.push({ habit, date });
       }
       db.settledDate = today;
+      for (const capsule of db.capsules) {
+        if (capsule.kind !== 'group' || !capsule.openDate || capsule.openedDate)
+          continue;
+        notifyGroupTransition(
+          capsule,
+          groupState(capsule, previous).status,
+          groupState(capsule, today).status,
+        );
+      }
       for (const { habit, date } of due.sort((first, second) =>
         first.date.localeCompare(second.date),
       )) {
@@ -269,6 +280,7 @@ export function domain(db: Database, backupKey: Buffer) {
   }
   function notifications(): NotificationData {
     const { id } = requireUser();
+    state();
     const mine = db.notifications.filter((item) => item.userId === id);
     return {
       items: mine
@@ -530,7 +542,81 @@ export function domain(db: Database, backupKey: Buffer) {
       return { ...view, title: '届いたカプセル', promise };
     return { ...view, promise };
   }
+  function groupState(capsule: GroupCapsule, today: string): CapsuleState {
+    const { body, groupMembers, openDate, ...meta } = capsule;
+    const start = openDate && addDays(openDate, -meta.groupDays);
+    const end = openDate && openDate < today ? openDate : today;
+    const missed: string[] = [];
+    let canCoverMisses = true;
+    let creatorHistory: HistoryEntry[] = [];
+    const members = groupMembers.map(({ userId, habitId }) => {
+      const name = byId(db.users, userId).name;
+      if (!habitId)
+        return {
+          userId,
+          habitId,
+          name,
+          habitName: null,
+          status: 'pending' as const,
+        };
+      const habit = byId(db.habits, habitId);
+      const records = start ? history(habit, start, end) : [];
+      if (habitId === meta.habitId) creatorHistory = records;
+      const gaps = records.filter((record) => !record.checked);
+      if (gaps.length && habit.graduatedAt) canCoverMisses = false;
+      for (const record of gaps)
+        missed.push(
+          record.periodKey + (habit.frequency === 'monthly' ? '-01' : ''),
+        );
+      return {
+        userId,
+        habitId,
+        name,
+        habitName: habit.name,
+        status: !start
+          ? ('joined' as const)
+          : gaps.length
+            ? ('broken' as const)
+            : ('active' as const),
+      };
+    });
+    const common = { ...meta, groupMembers: members };
+    if (!openDate) return { ...common, openDate: null, status: 'forming' };
+    const dated = { ...common, openDate };
+    if (meta.openedDate)
+      return {
+        ...dated,
+        status: 'opened',
+        openedDate: meta.openedDate,
+        body,
+        history: creatorHistory,
+        openedStreak: creatorHistory.length,
+      };
+    if (missed.length)
+      return {
+        ...dated,
+        status: 'locked',
+        missedCount: missed.length,
+        firstMissedDate: missed.sort()[0],
+        rescuable: canCoverMisses && missed.length <= db.wallet.freeze,
+      };
+    if (today >= openDate) return { ...dated, status: 'openable' };
+    const habit = byId(db.habits, meta.habitId);
+    return {
+      ...dated,
+      status: 'sealed',
+      remainingDays: (Date.parse(openDate) - Date.parse(today)) / DAY,
+      conditions: [],
+      remainingPeriods: periodsBetween(
+        today,
+        openDate,
+        habit.frequency,
+        habit.weekdays,
+      ),
+    };
+  }
   function capsuleState(capsule: Capsule): CapsuleState {
+    if (capsule.kind === 'group') return groupState(capsule, state().today);
     const { body, ...meta } = capsule;
     const today = state().today;
     const habit = byId(db.habits, meta.habitId);
@@ -734,14 +820,38 @@ export function domain(db: Database, backupKey: Buffer) {
     promisesOrConditionalOnly = false,
   ) {
     const ids = habitId ? new Set([habitId]) : ownedHabitIds();
-    return notifyCapsuleTransitions(
-      change,
-      (capsule) =>
-        (!promisesOrConditionalOnly ||
-          !!capsule.recipientId ||
-          !!capsule.extraConditions?.length) &&
-        (ids.has(capsule.habitId) || (!habitId && !!capsule.recipientId)),
+    return notifyCapsuleTransitions(change, (capsule) =>
+      capsule.kind === 'group'
+        ? !!habitId &&
+          capsule.groupMembers.some((member) => member.habitId === habitId)
+        : (!promisesOrConditionalOnly ||
+            !!capsule.recipientId ||
+            !!capsule.extraConditions?.length) &&
+          (ids.has(capsule.habitId) || (!habitId && !!capsule.recipientId)),
     );
+  }
+  function notifyGroupTransition(
+    capsule: GroupCapsule,
+    before: CapsuleState['status'],
+    after: CapsuleState['status'],
+  ) {
+    if (before === after) return;
+    const message =
+      after === 'openable'
+        ? 'を開封できます。'
+        : after === 'locked'
+          ? 'は継続が途切れて未達になりました。'
+          : before === 'forming' && after === 'sealed'
+            ? 'は全員が参加し、封印されました。'
+            : null;
+    if (message)
+      for (const member of capsule.groupMembers)
+        notify(
+          member.userId,
+          'openable',
+          `共同カプセル「${capsule.title}」${message}`,
+          member.habitId ?? undefined,
+        );
   }
   function notifyCapsuleTransitions<Result>(
     change: () => Result,
@@ -754,6 +864,10 @@ export function domain(db: Database, backupKey: Buffer) {
     for (const { capsule, before } of pending) {
       const after = capsuleState(capsule).status;
       if (after === before) continue;
+      if (capsule.kind === 'group') {
+        notifyGroupTransition(capsule, before, after);
+        continue;
+      }
       if (capsule.recipientId && (after === 'locked' || after === 'openable')) {
         notify(
           capsule.recipientId,
@@ -810,6 +924,7 @@ export function domain(db: Database, backupKey: Buffer) {
         if (
           capsule.habitId !== id ||
           capsule.kind === 'milestone' ||
+          capsule.kind === 'group' ||
           capsule.openedDate ||
           capsule.openDate > today
         )
@@ -881,6 +996,60 @@ export function domain(db: Database, backupKey: Buffer) {
     if (capsule.hintRevealed) fail(400, 'この手紙のヒントは使用済みです。');
     capsule.hintRevealed = true;
     changeTicket('hint', 'use', '封印中の手紙の文字数を確認');
+    return capsuleView(capsule);
+  }
+  function createGroupCapsule(input: Input) {
+    const user = requireUser();
+    const habit = ownHabit(input.habitId);
+    const { memberIds, days } = input;
+    if (typeof days !== 'number' || !choices[habit.frequency].includes(days))
+      fail(400, '開封までの期間が正しくありません。');
+    if (
+      !Array.isArray(memberIds) ||
+      memberIds.length < 1 ||
+      memberIds.length > 4 ||
+      new Set(memberIds).size !== memberIds.length ||
+      !memberIds.every(
+        (id: unknown): id is string =>
+          id !== user.id && db.users.some((other) => other.id === id),
+      )
+    )
+      fail(400, 'メンバーには自分以外のユーザーを1〜4人指定してください。');
+    const capsule: GroupCapsule = {
+      id: randomUUID(),
+      kind: 'group',
+      habitId: habit.id,
+      authorName: user.name,
+      authorType: 'self',
+      title: text(input.title),
+      body: text(input.body),
+      createdDate: state().today,
+      openDate: null,
+      openedDate: null,
+      groupDays: days,
+      groupMembers: [
+        { userId: user.id, habitId: habit.id },
+        ...memberIds.map((userId) => ({ userId, habitId: null })),
+      ],
+    };
+    db.capsules.push(capsule);
+    return capsuleView(capsule);
+  }
+  function joinGroupCapsule(id: string, input: Input) {
+    const user = requireUser();
+    const capsule = byId(db.capsules, id);
+    if (capsule.kind !== 'group') fail(400, '共同カプセルではありません。');
+    const member = capsule.groupMembers.find(
+      (other) => other.userId === user.id,
+    );
+    if (!member) fail(403, 'メンバーだけが参加できます。');
+    if (member.habitId) fail(409, 'すでに参加しています。');
+    const today = state().today;
+    member.habitId = ownHabit(input.habitId).id;
+    if (capsule.groupMembers.every((other) => other.habitId)) {
+      capsule.openDate = addDays(today, capsule.groupDays);
+      notifyGroupTransition(capsule, 'forming', 'sealed');
+    }
     return capsuleView(capsule);
   }
   function createCapsule(input: Input) {
@@ -1017,7 +1186,14 @@ export function domain(db: Database, backupKey: Buffer) {
   function openCapsule(id: string) {
     requireUser();
     const capsule = byId(db.capsules, id);
-    if (!capsule.recipientId) ownHabit(capsule.habitId);
+    if (capsule.kind === 'group') {
+      if (
+        !capsule.groupMembers.some(
+          (member) => member.userId === db.currentUserId,
+        )
+      )
+        fail(403, 'メンバーだけが開封できます。');
+    } else if (!capsule.recipientId) ownHabit(capsule.habitId);
     else if (capsule.recipientId !== db.currentUserId)
       fail(403, '約束カプセルは宛先の本人だけが開封できます。');
     if (capsuleState(capsule).status !== 'openable')
@@ -1632,6 +1808,41 @@ export function domain(db: Database, backupKey: Buffer) {
         cheers.length
     )
       fail(400, '応援の形式が正しくありません。');
+    const validGroup = (item: Input) => {
+      const creator = habits.find((habit) => habit.id === item.habitId);
+      const members = item.groupMembers;
+      return (
+        !!creator &&
+        typeof item.groupDays === 'number' &&
+        choices[creator.frequency].includes(item.groupDays) &&
+        !item.recipientId &&
+        !item.replyToId &&
+        Array.isArray(members) &&
+        members.length >= 2 &&
+        members.length <= 5 &&
+        members.every(
+          (member: unknown) =>
+            object(member) &&
+            knownUser(member.userId) &&
+            (member.habitId === null ||
+              habits.some(
+                (habit: Habit) =>
+                  habit.id === member.habitId &&
+                  habit.ownerId === member.userId,
+              )),
+        ) &&
+        new Set(members.map((member) => member.userId)).size ===
+          members.length &&
+        members.some((member) => member.habitId === creator.id) &&
+        (members.some((member) => member.habitId === null)
+          ? item.openDate === null && item.openedDate === null
+          : date(item.openDate) &&
+            date(item.createdDate) &&
+            addDays(item.openDate, -item.groupDays) >= item.createdDate &&
+            (item.openedDate === null ||
+              (date(item.openedDate) && item.openedDate >= item.openDate)))
+      );
+    };
     if (
       !Array.isArray(capsules) ||
       !capsules.every(
@@ -1660,21 +1871,23 @@ export function domain(db: Database, backupKey: Buffer) {
             typeof item.repairLockedPeriod === 'string') &&
           date(item.createdDate) &&
           (item.openedDate === null || date(item.openedDate)) &&
-          (item.kind === 'milestone'
-            ? count(item.milestoneTarget)
-            : item.kind === 'graduation'
-              ? item.createdDate === item.openDate &&
-                item.createdDate === item.openedDate &&
-                !item.recipientId &&
-                !item.replyToId &&
-                object(item.graduationRecord) &&
-                count(item.graduationRecord.checkedPeriods) &&
-                count(item.graduationRecord.maxStreak) &&
-                habits.find((habit) => habit.id === item.habitId)
-                  ?.graduatedAt === item.createdDate
-              : ['letter', 'anniversary'].some(
-                  (value) => value === item.kind,
-                ) && date(item.openDate)),
+          (item.kind === 'group'
+            ? validGroup(item)
+            : item.kind === 'milestone'
+              ? count(item.milestoneTarget)
+              : item.kind === 'graduation'
+                ? item.createdDate === item.openDate &&
+                  item.createdDate === item.openedDate &&
+                  !item.recipientId &&
+                  !item.replyToId &&
+                  object(item.graduationRecord) &&
+                  count(item.graduationRecord.checkedPeriods) &&
+                  count(item.graduationRecord.maxStreak) &&
+                  habits.find((habit) => habit.id === item.habitId)
+                    ?.graduatedAt === item.createdDate
+                : ['letter', 'anniversary'].some(
+                    (value) => value === item.kind,
+                  ) && date(item.openDate)),
       ) ||
       new Set(capsules.map((item) => item.id)).size !== capsules.length
     )
@@ -1837,7 +2050,12 @@ export function domain(db: Database, backupKey: Buffer) {
       return db.capsules
         .filter(
           (item) =>
-            ids.has(item.habitId) || item.recipientId === db.currentUserId,
+            ids.has(item.habitId) ||
+            item.recipientId === db.currentUserId ||
+            (item.kind === 'group' &&
+              item.groupMembers.some(
+                (member) => member.userId === db.currentUserId,
+              )),
         )
         .map(capsuleView);
     },
@@ -1855,6 +2073,8 @@ export function domain(db: Database, backupKey: Buffer) {
     advanceCheckin,
     useHint,
     createCapsule,
+    createGroupCapsule,
+    joinGroupCapsule,
     openCapsule,
     advance,
     reset() {

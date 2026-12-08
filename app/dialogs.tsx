@@ -62,6 +62,8 @@ export function Dialogs({
   >({});
   const [authorType, setAuthorType] = useState('self');
   const [recipientId, setRecipientId] = useState('');
+  const [group, setGroup] = useState(false);
+  const [memberIds, setMemberIds] = useState<string[]>([]);
   const [doneSequence, setDoneSequence] = useState<number | null>(null);
   const previewDialog = useRef<HTMLDialogElement>(null);
   const doneButton = useRef<HTMLButtonElement>(null);
@@ -73,7 +75,7 @@ export function Dialogs({
       {habit.name}
     </option>
   ));
-  const anniversary = condition === 'anniversary';
+  const anniversary = !group && condition === 'anniversary';
   const minDate = today
     ? new Date(Date.parse(today) + 86400000).toISOString().slice(0, 10)
     : undefined;
@@ -97,7 +99,12 @@ export function Dialogs({
     if (Object.hasOwn(data, 'openAfterDays'))
       data.openAfterDays = Number(data.openAfterDays);
     if (data.recipientId === '') delete data.recipientId;
-    if (form.id === 'capsuleForm' && Object.keys(targets).length)
+    if (form.id === 'capsuleForm' && group) {
+      data.kind = 'group';
+      data.days = data.openAfterDays;
+      delete data.openAfterDays;
+      data.memberIds = memberIds;
+    } else if (form.id === 'capsuleForm' && Object.keys(targets).length)
       data.extraConditions = Object.entries(targets).map(([type, target]) => ({
         type,
         target: Number(target),
@@ -120,7 +127,10 @@ export function Dialogs({
     const destinations: Record<string, [string, string]> = {
       loginForm: ['auth/login', 'ログインしました'],
       habitForm: ['habits', '習慣を追加しました'],
-      capsuleForm: ['capsules', 'メッセージを封印しました'],
+      capsuleForm: [
+        'capsules',
+        group ? '共同カプセルを作成しました' : 'メッセージを封印しました',
+      ],
       requestForm: ['support-requests', '応援リクエストを作成しました'],
     };
     const [path, message] = destinations[form.id];
@@ -134,6 +144,8 @@ export function Dialogs({
         setHabitId('');
         setAuthorType('self');
         setRecipientId('');
+        setGroup(false);
+        setMemberIds([]);
         setCondition('period');
         setTargets({});
       }
@@ -371,43 +383,86 @@ export function Dialogs({
             </select>
           </label>
           <label>
-            宛先
+            カプセルの種類
             <select
-              name="recipientId"
-              value={recipientId}
-              onChange={(event) => {
-                setRecipientId(event.target.value);
-                setAuthorType('self');
-              }}
+              value={group ? 'group' : 'letter'}
+              onChange={(event) => setGroup(event.target.value === 'group')}
             >
-              <option value="">自分あて</option>
+              <option value="letter">手紙カプセル</option>
+              <option value="group">共同カプセル</option>
+            </select>
+          </label>
+          {group ? (
+            <fieldset className="visibility-options">
+              <legend>一緒に続けるメンバー（1〜4人）</legend>
+              <p className="detail">
+                全員が習慣を選ぶと封印され、開封日が決まります。
+              </p>
               {recipients.map((user) => (
-                <option key={user.id} value={user.id}>
+                <label key={user.id}>
+                  <input
+                    type="checkbox"
+                    checked={memberIds.includes(user.id)}
+                    disabled={
+                      memberIds.length >= 4 && !memberIds.includes(user.id)
+                    }
+                    onChange={(event) =>
+                      setMemberIds(
+                        event.target.checked
+                          ? [...memberIds, user.id]
+                          : memberIds.filter((id) => id !== user.id),
+                      )
+                    }
+                  />
                   {user.name}さん
-                </option>
+                </label>
               ))}
-            </select>
-          </label>
-          {recipientId && (
-            <p className="detail">
-              約束カプセルです。開封予定日まで習慣を続けると、宛先の方だけが開封できます。途切れた場合、タイトルも本文も相手には届きません。
-            </p>
+            </fieldset>
+          ) : (
+            <>
+              <label>
+                宛先
+                <select
+                  name="recipientId"
+                  value={recipientId}
+                  onChange={(event) => {
+                    setRecipientId(event.target.value);
+                    setAuthorType('self');
+                  }}
+                >
+                  <option value="">自分あて</option>
+                  {recipients.map((user) => (
+                    <option key={user.id} value={user.id}>
+                      {user.name}さん
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {recipientId && (
+                <p className="detail">
+                  約束カプセルです。開封予定日まで習慣を続けると、宛先の方だけが開封できます。途切れた場合、タイトルも本文も相手には届きません。
+                </p>
+              )}
+              <label hidden={!!recipientId}>
+                種別
+                <select
+                  name="authorType"
+                  value={authorType}
+                  onChange={(event) => setAuthorType(event.target.value)}
+                >
+                  <option value="self">自分へ</option>
+                  <option value="supporter">応援メッセージ</option>
+                </select>
+              </label>
+              <label hidden={authorType !== 'supporter'} id="sender">
+                差出人の名前
+                <input
+                  name="authorName"
+                  required={authorType === 'supporter'}
+                />
+              </label>
+            </>
           )}
-          <label hidden={!!recipientId}>
-            種別
-            <select
-              name="authorType"
-              value={authorType}
-              onChange={(event) => setAuthorType(event.target.value)}
-            >
-              <option value="self">自分へ</option>
-              <option value="supporter">応援メッセージ</option>
-            </select>
-          </label>
-          <label hidden={authorType !== 'supporter'} id="sender">
-            差出人の名前
-            <input name="authorName" required={authorType === 'supporter'} />
-          </label>
           <label>
             タイトル
             <input name="title" required />
@@ -416,7 +471,7 @@ export function Dialogs({
             本文
             <textarea name="body" rows={4} required />
           </label>
-          <label>
+          <label hidden={group}>
             開封の条件
             <select
               id="openCondition"
@@ -445,56 +500,63 @@ export function Dialogs({
               min={minDate}
             />
           </label>
-          <fieldset className="visibility-options extra-conditions">
-            <legend>開封条件を追加（任意）</legend>
-            <p className="detail">
-              開封日までの継続に加え、選んだ条件をすべて満たすと開封できます。
-            </p>
-            {(['cheers', 'followers'] as const).map((type) => {
-              const { label, unit } = conditionLabels[type];
-              const selected = targets[type] !== undefined;
-              return (
-                <div key={type}>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={selected}
-                      onChange={() => {
-                        const next = { ...targets };
-                        if (selected) delete next[type];
-                        else next[type] = '1';
-                        setTargets(next);
-                      }}
-                    />
-                    {type === 'cheers'
-                      ? 'この習慣への応援'
-                      : '自分のフォロワー'}
-                  </label>
-                  {selected && (
+          {!group && (
+            <fieldset className="visibility-options extra-conditions">
+              <legend>開封条件を追加（任意）</legend>
+              <p className="detail">
+                開封日までの継続に加え、選んだ条件をすべて満たすと開封できます。
+              </p>
+              {(['cheers', 'followers'] as const).map((type) => {
+                const { label, unit } = conditionLabels[type];
+                const selected = targets[type] !== undefined;
+                return (
+                  <div key={type}>
                     <label>
-                      {label}の目標
                       <input
-                        type="number"
-                        required
-                        min={1}
-                        max={50}
-                        step={1}
-                        value={targets[type]}
-                        onChange={(event) =>
-                          setTargets({ ...targets, [type]: event.target.value })
-                        }
+                        type="checkbox"
+                        checked={selected}
+                        onChange={() => {
+                          const next = { ...targets };
+                          if (selected) delete next[type];
+                          else next[type] = '1';
+                          setTargets(next);
+                        }}
                       />
-                      {unit}
+                      {type === 'cheers'
+                        ? 'この習慣への応援'
+                        : '自分のフォロワー'}
                     </label>
-                  )}
-                </div>
-              );
-            })}
-          </fieldset>
+                    {selected && (
+                      <label>
+                        {label}の目標
+                        <input
+                          type="number"
+                          required
+                          min={1}
+                          max={50}
+                          step={1}
+                          value={targets[type]}
+                          onChange={(event) =>
+                            setTargets({
+                              ...targets,
+                              [type]: event.target.value,
+                            })
+                          }
+                        />
+                        {unit}
+                      </label>
+                    )}
+                  </div>
+                );
+              })}
+            </fieldset>
+          )}
           <p className="warning">
             作成すると、本文は開封まで誰にも（あなたにも）見られなくなります
           </p>
-          <button className="primary">カプセルを封印する</button>
+          <button className="primary" disabled={group && !memberIds.length}>
+            {group ? '共同カプセルを作成する' : 'カプセルを封印する'}
+          </button>
         </form>
       </dialog>
     </>

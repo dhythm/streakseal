@@ -24,6 +24,7 @@ const habitIcons: Record<string, 'run' | 'book' | 'sun'> = {
   early: 'sun',
 };
 const statusLabels = {
+  forming: 'メンバー待ち',
   sealed: '封印中',
   openable: '開封できます',
   opened: '開封済み',
@@ -531,7 +532,9 @@ export function CapsuleCard({
             <span>あと</span>
             <strong>{item.remainingDays}</strong>
             <span>
-              日（{item.remainingPeriods}周期）で
+              {item.kind === 'group'
+                ? '日で'
+                : `日（${item.remainingPeriods}周期）で`}
               {item.conditions.length ? '開封予定日' : '開封'}
             </span>
           </p>
@@ -553,6 +556,7 @@ export function CapsuleCard({
             </p>
           ))}
         {!milestone &&
+          item.kind !== 'group' &&
           !incoming &&
           (item.hintRevealed ? (
             <p className="detail freeze-hint">
@@ -589,7 +593,11 @@ export function CapsuleCard({
           </button>
         </>
       );
-  if (item.status === 'locked')
+  if (item.status === 'locked' && item.kind === 'group')
+    body = (
+      <p className="detail">メンバーの継続が途切れたため、開封できません。</p>
+    );
+  else if (item.status === 'locked')
     body = (
       <>
         <Frost lines={4} density="dead" />
@@ -663,9 +671,14 @@ export function CapsuleCard({
           <Icon
             name={['sealed', 'locked'].includes(item.status) ? 'lock' : 'mail'}
           />
-          {statusLabels[item.status]}
+          {item.kind === 'group' && item.status === 'locked'
+            ? '未達'
+            : statusLabels[item.status]}
         </span>
-        {(milestone || anniversary || item.kind === 'graduation') && (
+        {(milestone ||
+          anniversary ||
+          item.kind === 'graduation' ||
+          item.kind === 'group') && (
           <span className="kind">{capsuleLabels[item.kind]}</span>
         )}
         <span className="habit-name">{habit?.name}</span>
@@ -680,7 +693,12 @@ export function CapsuleCard({
       </p>
       <div className="capsule-body">{body}</div>
       {children}
-      {!milestone && item.kind !== 'graduation' && (
+      {item.status === 'forming' && (
+        <p className="capsule-date">
+          全員の参加から{item.groupDays}日後に開封予定
+        </p>
+      )}
+      {item.openDate && item.kind !== 'graduation' && (
         <p className="capsule-date">
           <Icon name="calendar" />
           {anniversary

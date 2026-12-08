@@ -45,6 +45,7 @@ export const timelineStates = {
   'current-done': '今周期・チェック済み',
 };
 export const capsuleLabels = {
+  group: '共同カプセル',
   graduation: '卒業',
   milestone: '節目',
   anniversary: '記念日',

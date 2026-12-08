@@ -12,7 +12,9 @@ export function POST(request: Request) {
   return handle(() =>
     withRequestUser(request, async () => {
       const body = await readJson(request);
-      return store.createCapsule(body);
+      return body.kind === 'group'
+        ? store.createGroupCapsule(body)
+        : store.createCapsule(body);
     }),
   );
 }

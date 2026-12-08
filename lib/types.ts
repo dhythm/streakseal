@@ -133,7 +133,11 @@ export type ConditionProgress = ExtraCondition & {
   current: number;
   met: boolean;
 };
-interface CapsuleMeta {
+interface GroupFields {
+  groupMembers: { userId: string; habitId: string | null }[];
+  groupDays: number;
+}
+interface CapsuleMeta extends Partial<GroupFields> {
   extraConditions?: ExtraCondition[];
   graduationRecord?: GraduationRecord;
   replyToId?: string;
@@ -150,6 +154,10 @@ interface CapsuleMeta {
 }
 export type Capsule = CapsuleMeta &
   (
+    | (GroupFields & {
+        kind: 'group';
+        openDate: string | null;
+      })
     | { kind: 'milestone'; milestoneTarget: number; openDate: null }
     | {
         kind: 'letter' | 'anniversary' | 'graduation';
@@ -271,9 +279,20 @@ export type HabitView = Pick<
       events: TimelineEvent[];
     }[];
   };
-type DatedMeta = Omit<Extract<Capsule, { openDate: string }>, 'body'>;
+export type GroupCapsule = Extract<Capsule, { kind: 'group' }>;
+type GroupMeta = Omit<GroupCapsule, 'body' | 'groupMembers' | 'openDate'> & {
+  groupMembers: (GroupCapsule['groupMembers'][number] & {
+    name: string;
+    habitName: string | null;
+    status: 'pending' | 'joined' | 'active' | 'broken';
+  })[];
+};
+type DatedMeta =
+  | Omit<Extract<Capsule, { openDate: string }>, 'body'>
+  | (GroupMeta & { openDate: string });
 type MilestoneMeta = Omit<Extract<Capsule, { kind: 'milestone' }>, 'body'>;
 export type CapsuleState =
+  | (GroupMeta & { openDate: null; status: 'forming' })
   | ((DatedMeta | MilestoneMeta) &
       (
         | {

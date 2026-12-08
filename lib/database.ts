@@ -103,6 +103,14 @@ async function load(tx: Transaction): Promise<Database> {
       ...(row.recipientId !== null && { recipientId: row.recipientId }),
       ...(hintRevealed !== null && { hintRevealed }),
     };
+    if (kind === 'group')
+      return {
+        ...common,
+        kind,
+        groupMembers: row.groupMembers!,
+        groupDays: row.groupDays!,
+        openDate: row.openDate,
+      };
     return kind === 'milestone'
       ? {
           ...common,
@@ -249,6 +257,10 @@ function rows(data: Database) {
     capsules: ordered(data.capsules).map(
       ({ recipientId, replyToId, ...capsule }) => ({
         ...capsule,
+        ...(capsule.kind === 'group' && {
+          group_members: capsule.groupMembers,
+          group_days: capsule.groupDays,
+        }),
         reply_to_id: replyToId,
         recipient_id: recipientId,
       }),
