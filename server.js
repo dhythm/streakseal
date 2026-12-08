@@ -40,6 +40,10 @@ async function api(req, url, searchParams) {
     if (url === '/api/demo/reset') return store.reset();
     if (url === '/api/demo/advance') return store.advance((await input(req)).days);
     const check = url.match(/^\/api\/habits\/([^/]+)\/checkin$/);
+    const archive = url.match(/^\/api\/habits\/([^/]+)\/(archive|unarchive)$/);
+    const move = url.match(/^\/api\/habits\/([^/]+)\/move$/);
+    if (archive) return store.setHabitArchived(archive[1], archive[2] === 'archive');
+    if (move) return store.moveHabit(move[1], (await input(req)).direction);
     const freeze = url.match(/^\/api\/habits\/([^/]+)\/freeze$/);
     const open = url.match(/^\/api\/capsules\/([^/]+)\/open$/);
     const advance = url.match(/^\/api\/habits\/([^/]+)\/advance-checkin$/);

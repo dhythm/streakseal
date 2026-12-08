@@ -55,8 +55,10 @@ function habitCard(habit) {
   const [symbol, theme] = ({run:['run','mint'], english:['book','blue'], early:['sun','peach']})[habit.id] || ['leaf','mint'];
   const active = habit.status === 'active';
   const next = habit.nextMilestone;
+  const moveButton = (direction, label, arrow, edge) => `<button data-move="${habit.id}" data-direction="${direction}" aria-label="${escapeHtml(habit.name)}を${label}へ移動" ${habit === edge ? 'disabled' : ''}>${arrow}</button>`;
+  const controls = `<div class="habit-tools">${moveButton('up','上','↑',habits[0])}${moveButton('down','下','↓',habits[habits.length - 1])}<button data-archive="${habit.id}">アーカイブする</button></div>`;
   const progress = next ? `次の節目 ${next.target}${unit}まで あと${next.remaining}周期（自己ベスト${habit.maxStreak}周期）<progress aria-label="次の節目までの進捗" value="${habit.maxStreak}" max="${next.target}"></progress>` : '全ての節目を達成済み';
-  return `<article class="panel habit"><div class="cardtop"><span class="iconbox ${theme}">${icon(symbol)}</span><span class="freq">${freq}</span></div><h3>${escapeHtml(habit.name)}</h3><div class="streak"><span class="status ${active?'green':'gray'}"><i></i>${active?'継続中':'継続終了'}</span><span>${active?`継続 <b>${habit.currentStreak}</b> ${unit}`:`${dateLabel(habit.brokePeriod)}に途切れた`}</span></div><div class="milestone-progress">${progress}</div><button class="checkin" data-check="${habit.id}" ${habit.checkedCurrentPeriod?'disabled':''}>${icon('check')}${habit.checkedCurrentPeriod?'済み':current+'やった'}</button>${freezePanel(habit)}${timelineBand(habit.timeline)}</article>`;
+  return `<article class="panel habit"><div class="cardtop"><span class="iconbox ${theme}">${icon(symbol)}</span><span class="freq">${freq}</span></div><h3>${escapeHtml(habit.name)}</h3><div class="streak"><span class="status ${active?'green':'gray'}"><i></i>${active?'継続中':'継続終了'}</span><span>${active?`継続 <b>${habit.currentStreak}</b> ${unit}`:`${dateLabel(habit.brokePeriod)}に途切れた`}</span></div><div class="milestone-progress">${progress}</div><button class="checkin" data-check="${habit.id}" ${habit.checkedCurrentPeriod?'disabled':''}>${icon('check')}${habit.checkedCurrentPeriod?'済み':current+'やった'}</button>${freezePanel(habit)}${timelineBand(habit.timeline)}${controls}</article>`;
 }
 function archiveCard(item) {
   const habit = habits.find(row => row.id === item.habitId);
@@ -156,12 +158,17 @@ async function refresh() {
   habits = rows;
   select('#today').textContent = `${state.today.slice(0,4)}年${dateLabel(state.today)}`;
   select('#offset').textContent = `+${state.dayOffset}日`;
-  select('#habitList').innerHTML = rows.map(habitCard).join('');
+  const active = rows.filter(habit => !habit.archived);
+  const archived = rows.filter(habit => habit.archived);
+  select('#habitList').innerHTML = active.map(habitCard).join('');
+  select('#archivedHabits').hidden = !archived.length;
+  select('#archivedHabitCount').textContent = archived.length;
+  select('#archivedHabitList').innerHTML = archived.map(habit => `<article class="panel archived-habit"><strong>${escapeHtml(habit.name)}</strong><button data-unarchive="${habit.id}">戻す</button></article>`).join('');
   select('#capsuleList').innerHTML = capsules.map(capsuleCard).join('');
   const opened = capsules.filter(item => item.status === 'opened').sort((first, second) => second.openedDate.localeCompare(first.openedDate));
   select('#archiveList').innerHTML = opened.length ? opened.map(archiveCard).join('') : '<p>まだ開封したカプセルはありません</p>';
-  select('#habitCount').textContent = rows.length; select('#capsuleCount').textContent = capsules.length;
-  const options = rows.map(row=>`<option value="${row.id}">${escapeHtml(row.name)}</option>`).join('');
+  select('#habitCount').textContent = active.length; select('#capsuleCount').textContent = capsules.length;
+  const options = active.map(row=>`<option value="${row.id}">${escapeHtml(row.name)}</option>`).join('');
   form.elements.habitId.innerHTML = requestForm.elements.habitId.innerHTML = options;
   form.elements.openOnDate.min = new Date(Date.parse(state.today) + 86400000).toISOString().slice(0, 10);
   periods(form, form.elements.habitId.value); sender(); updateCondition();
@@ -225,6 +232,9 @@ document.addEventListener('click',event=>{
     action('gacha/spin',{},'抽選しました',showPrize).finally(()=>{button.disabled=!wallet.spins;});
   }
   if(button.dataset.check) action(`habits/${button.dataset.check}/checkin`,{},'チェックインしました。ガチャが回せます');
+  if(button.dataset.move) action(`habits/${button.dataset.move}/move`,{direction:button.dataset.direction},'習慣を並び替えました');
+  if(button.dataset.archive) action(`habits/${button.dataset.archive}/archive`,{},'習慣をアーカイブしました');
+  if(button.dataset.unarchive) action(`habits/${button.dataset.unarchive}/unarchive`,{},'習慣を一覧に戻しました');
   if(button.dataset.advance) action(`habits/${button.dataset.advance}/advance-checkin`,{},'次の周期を前倒ししました');
   if(button.dataset.hint) action(`capsules/${button.dataset.hint}/hint`,{},'手紙の文字数を確認しました');
   if(button.dataset.freeze) action(`habits/${button.dataset.freeze}/freeze`,{periodKey:button.dataset.period},'お休み券でカバーしました');

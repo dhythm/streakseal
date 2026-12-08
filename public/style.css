@@ -4,6 +4,8 @@
 @media(max-width:560px){main{padding-top:16px}nav a:first-child{display:none}.hero{min-height:148px}.hero-copy{padding:16px}.hero-copy p{font-size:11px}.hero-art{width:36%;right:-5%;top:-12%;opacity:.75}.clock{padding:14px;gap:12px}.clockbuttons{width:100%}.clockbuttons button{flex:1;padding:6px 3px}.sectionhead{margin-top:24px}.habitgrid,.capsulegrid{grid-template-columns:1fr}.habit,.capsule{padding:16px 19px}.hero h1{font-size:29px}h2{font-size:22px}.brandmark{width:31px;height:31px}.sectionhead .primary{padding:8px 10px}}
 .freeze-panel{display:grid;gap:6px;margin-top:14px;padding-top:12px;border-top:1px dashed var(--border);font-size:12px;color:var(--text-secondary)}
 .freeze-panel strong,.freeze-hint{color:var(--primary)}
+.habit-tools,.archived-habit{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.habit-tools{margin-top:12px}.archived-habit{padding:12px 16px;justify-content:space-between;overflow-wrap:anywhere}
+.habit-tools button,.archived-habit button{font-size:12px;padding:5px 10px;color:var(--text-secondary)}.habit-tools button:disabled{opacity:.45;cursor:default}
 .milestone-progress{display:grid;gap:4px;margin:12px 0;font-size:12px;color:var(--text-secondary)}
 .milestone-progress progress{width:100%;accent-color:var(--primary)}
 .timeline{margin-top:16px;border-top:1px dashed var(--border);padding-top:12px;color:var(--text-secondary);font-size:12px}
