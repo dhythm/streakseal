@@ -5,6 +5,7 @@ import type {
   DashboardData,
   DiscoverItem,
   FeedData,
+  NotificationData,
   Prize,
   Report,
   User,
@@ -84,11 +85,17 @@ const sections = [
   ['/review', '振り返り'],
   ['/feed', '近況'],
   ['/support', '応援リクエスト'],
+  ['/notifications', '通知'],
 ];
 
 function useAppState() {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [me, setMe] = useState<User | null>();
+  const pathname = usePathname();
+  const [inbox, setInbox] = useState<{
+    userId: string;
+    data: NotificationData | null;
+  }>();
   const [state, setState] = useState<DashboardData['state']>();
   const [feed, setFeed] = useState<FeedData | null>(null);
   const [items, setItems] = useState<DiscoverItem[] | null>(null);
@@ -127,6 +134,40 @@ function useAppState() {
       3400,
     );
   }, []);
+
+  useEffect(() => {
+    if (!me) return;
+    let active = true;
+    async function load(userId: string) {
+      let data: NotificationData;
+      try {
+        data = await api<NotificationData>('notifications');
+      } catch (err) {
+        if (active) {
+          setInbox({ userId, data: null });
+          notify(errorMessage(err));
+        }
+        return;
+      }
+      if (!active) return;
+      setInbox({ userId, data });
+      if (pathname === '/notifications' && data.unread > 0) {
+        try {
+          const { unread } = await api<{ unread: number }>(
+            'notifications/read',
+            {},
+          );
+          if (active) setInbox({ userId, data: { ...data, unread } });
+        } catch (err) {
+          if (active) notify(errorMessage(err));
+        }
+      }
+    }
+    void load(me.id);
+    return () => {
+      active = false;
+    };
+  }, [me, pathname, notify]);
 
   const refreshReview = useCallback(
     async (nextRange = reviewRange.current) => {
@@ -248,6 +289,7 @@ function useAppState() {
     return action('auth/logout', {}, 'ログアウトしました', () => {
       invalidateRequests();
       setMe(null);
+      setInbox(undefined);
       setDashboard(null);
       setFeed(null);
       setItems(null);
@@ -323,6 +365,7 @@ function useAppState() {
   const active = habits.filter((habit) => !habit.archived);
   return {
     me,
+    notifications: me && inbox?.userId === me.id ? inbox.data : undefined,
     loadProfile,
     state,
     dashboard,
@@ -475,6 +518,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     aria-current={selected ? 'page' : undefined}
                   >
                     {label}
+                    {href === '/notifications' &&
+                      !!app.notifications?.unread && (
+                        <span
+                          className="platform-badge"
+                          aria-label={`未読${app.notifications.unread}件`}
+                        >
+                          {app.notifications.unread}
+                        </span>
+                      )}
                   </Link>
                 );
               })}

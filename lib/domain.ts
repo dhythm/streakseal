@@ -4,6 +4,8 @@ import { categories } from './types';
 import { object } from './validation';
 import type {
   Account,
+  AppNotification,
+  NotificationData,
   AuthProvider,
   CapsuleView,
   Category,
@@ -170,6 +172,38 @@ export function domain(db: Database) {
     if (habit.ownerId !== db.currentUserId)
       fail(403, '自分の挑戦にだけ操作できます。');
     return habit;
+  }
+  function notify(
+    userId: string,
+    type: AppNotification['type'],
+    text: string,
+    habitId?: string,
+  ) {
+    db.notifications.unshift({
+      id: randomUUID(),
+      userId,
+      type,
+      text,
+      date: state().today,
+      read: false,
+      ...(habitId && { habitId }),
+    });
+  }
+  function notifications(): NotificationData {
+    const { id } = requireUser();
+    const mine = db.notifications.filter((item) => item.userId === id);
+    return {
+      items: mine
+        .sort((first, second) => second.date.localeCompare(first.date))
+        .slice(0, 50),
+      unread: mine.filter((item) => !item.read).length,
+    };
+  }
+  function markNotificationsRead() {
+    const { id } = requireUser();
+    for (const item of db.notifications)
+      if (item.userId === id) item.read = true;
+    return { unread: 0 };
   }
   function visibilityOf(value: unknown) {
     if (!isVisibility(value)) fail(400, '公開範囲が正しくありません。');
@@ -470,17 +504,44 @@ export function domain(db: Database) {
         );
     }
   }
+  function withCapsuleNotifications<Result>(
+    change: () => Result,
+    habitId?: string,
+  ) {
+    const ids = habitId ? new Set([habitId]) : ownedHabitIds();
+    const pending = db.capsules.filter((capsule) => {
+      if (!ids.has(capsule.habitId) || capsule.openedDate) return false;
+      const { status } = capsuleView(capsule);
+      return status === 'sealed' || status === 'locked';
+    });
+    const result = change();
+    for (const capsule of pending) {
+      if (capsuleView(capsule).status !== 'openable') continue;
+      const milestone = capsule.kind === 'milestone';
+      notify(
+        db.currentUserId,
+        milestone ? 'milestone' : 'openable',
+        milestone
+          ? `節目カプセル「${capsule.title}」に到達しました`
+          : `「${capsule.title}」が開封できるようになりました`,
+        capsule.habitId,
+      );
+    }
+    return result;
+  }
   function checkin(id: string) {
     requireUser();
     const habit = ownHabit(id);
     const key = periodKey(state().today, habit.frequency);
     if (db.checkins[id].has(key) || db.prechecks[id].has(key))
       return habitView(habit);
-    db.checkins[id].add(key);
-    changeTicket('spin', 'gain', `${habit.name}にチェックイン`);
-    const view = habitView(habit);
-    grantStreakTicket(habit, view.currentStreak);
-    return view;
+    return withCapsuleNotifications(() => {
+      db.checkins[id].add(key);
+      changeTicket('spin', 'gain', `${habit.name}にチェックイン`);
+      const view = habitView(habit);
+      grantStreakTicket(habit, view.currentStreak);
+      return view;
+    }, id);
   }
   function applyFreeze(id: string, periodKey?: unknown) {
     requireUser();
@@ -633,8 +694,10 @@ export function domain(db: Database) {
       db.dayOffset + days > 36500
     )
       fail(400, '時計は0〜36500日の範囲で進められます。');
-    db.dayOffset += days;
-    return state();
+    return withCapsuleNotifications(() => {
+      db.dayOffset += days;
+      return state();
+    });
   }
   function report(range: unknown): Report {
     requireUser();
@@ -893,26 +956,35 @@ export function domain(db: Database) {
       );
   }
   function cheer(habitId: string) {
-    requireUser();
+    const actor = requireUser();
     const habit = byId(db.habits, habitId);
     if (habit.ownerId === db.currentUserId)
       fail(400, '自分の挑戦には応援できません。');
     if (habit.visibility !== 'public')
       fail(400, '公開中の挑戦にだけ応援できます。');
-    if (!cheeredByMe(habitId))
+    if (!cheeredByMe(habitId)) {
       db.cheers.push({
         habitId,
         fromUserId: db.currentUserId,
         date: state().today,
       });
+      notify(
+        habit.ownerId,
+        'cheer',
+        `${actor.name}さんが「${habit.name}」を応援しました`,
+        habitId,
+      );
+    }
     return { habitId, cheerCount: cheerCount(habitId), cheeredByMe: true };
   }
   function setFollowing(id: string, following: boolean) {
-    requireUser();
+    const actor = requireUser();
     const user = byId(db.users, id);
     if (id === db.currentUserId) fail(400, '自分はフォローできません。');
-    if (following && !followedByMe(id))
+    if (following && !followedByMe(id)) {
       db.follows.push({ followerId: db.currentUserId, followeeId: id });
+      notify(id, 'follow', `${actor.name}さんがあなたをフォローしました`);
+    }
     if (!following)
       db.follows = db.follows.filter(
         (row) => row.followerId !== db.currentUserId || row.followeeId !== id,
@@ -977,6 +1049,7 @@ export function domain(db: Database) {
       currentUserId: db.currentUserId,
       follows: db.follows,
       cheers: db.cheers,
+      notifications: db.notifications,
       dayOffset: db.dayOffset,
       settledDate: db.settledDate,
       habits: db.habits,
@@ -1005,6 +1078,7 @@ export function domain(db: Database) {
     const {
       users,
       accounts = [],
+      notifications = [],
       follows,
       cheers,
       currentUserId = 'me',
@@ -1093,6 +1167,26 @@ export function domain(db: Database) {
       fail(400, '習慣の形式が正しくありません。');
     const ids = new Set(habits.map((habit) => habit.id));
     if (ids.size !== habits.length) fail(400, '習慣のIDが重複しています。');
+    if (
+      !Array.isArray(notifications) ||
+      !notifications.every(
+        (item: unknown): item is AppNotification =>
+          object(item) &&
+          identifier(item.id) &&
+          knownUser(item.userId) &&
+          ['cheer', 'follow', 'openable', 'milestone'].some(
+            (type) => type === item.type,
+          ) &&
+          typeof item.text === 'string' &&
+          date(item.date) &&
+          typeof item.read === 'boolean' &&
+          (item.habitId === undefined ||
+            (typeof item.habitId === 'string' && ids.has(item.habitId))),
+      ) ||
+      new Set(notifications.map((item) => item.id)).size !==
+        notifications.length
+    )
+      fail(400, '通知の形式が正しくありません。');
     if (
       !Array.isArray(cheers) ||
       !cheers.every(
@@ -1201,6 +1295,7 @@ export function domain(db: Database) {
         users,
         accounts,
         sessions: [],
+        notifications,
         follows,
         cheers,
         currentUserId: 'me',
@@ -1224,6 +1319,8 @@ export function domain(db: Database) {
   }
   return {
     state,
+    notifications,
+    markNotificationsRead,
     users,
     userProfile,
     signIn,

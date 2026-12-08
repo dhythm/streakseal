@@ -33,6 +33,19 @@ export interface Cheer {
   fromUserId: string;
   date: string;
 }
+export interface AppNotification {
+  id: string;
+  userId: string;
+  type: 'cheer' | 'follow' | 'openable' | 'milestone';
+  text: string;
+  date: string;
+  read: boolean;
+  habitId?: string;
+}
+export interface NotificationData {
+  items: AppNotification[];
+  unread: number;
+}
 export interface Follow {
   followerId: string;
   followeeId: string;
@@ -146,6 +159,7 @@ export interface Database {
   currentUserId: string;
   follows: Follow[];
   cheers: Cheer[];
+  notifications: AppNotification[];
   dayOffset: number;
   settledDate: string;
   habits: Habit[];

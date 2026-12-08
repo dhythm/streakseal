@@ -152,6 +152,7 @@ export default function seed(
     accounts: [],
     sessions: [],
     currentUserId: 'me',
+    notifications: [],
     follows: [
       { followerId: 'me', followeeId: 'miho' },
       { followerId: 'me', followeeId: 'kenji' },

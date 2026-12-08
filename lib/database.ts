@@ -150,6 +150,20 @@ async function load(tx: Transaction): Promise<Database> {
   return {
     users,
     currentUserId: 'me',
+    notifications: (
+      await tx
+        .select()
+        .from(schema.notifications)
+        .orderBy(schema.notifications.position)
+    ).map(({ id, userId, type, text, date, read, habitId }) => ({
+      id,
+      userId,
+      type,
+      text,
+      date,
+      read,
+      ...(habitId !== null && { habitId }),
+    })),
     accounts: (
       await tx.select().from(schema.accounts).orderBy(schema.accounts.position)
     ).map(({ id, userId, providerId, accountId, createdAt }) => ({
@@ -201,6 +215,7 @@ function rows(data: Database) {
     sessions: ordered(data.sessions),
     follows: data.follows,
     cheers: data.cheers,
+    notifications: newestFirst(data.notifications),
     capsules: ordered(data.capsules),
     supportRequests: newestFirst(data.supportRequests),
     checkins: data.habits.flatMap(({ id: habitId }) =>
@@ -269,6 +284,13 @@ async function sync<Table extends PgTable>(
 }
 
 async function save(tx: Transaction, before: Rows | undefined, after: Rows) {
+  await sync(
+    tx,
+    schema.notifications,
+    ['id'],
+    before?.notifications ?? [],
+    after.notifications,
+  );
   await sync(tx, schema.users, ['id'], before?.users ?? [], after.users);
   await sync(
     tx,

@@ -9,6 +9,7 @@ import {
   text,
 } from 'drizzle-orm/pg-core';
 import type {
+  AppNotification,
   AuthProvider,
   Capsule,
   Database,
@@ -48,6 +49,16 @@ export const follows = pgTable(
   { followerId: text().notNull(), followeeId: text().notNull() },
   (table) => [primaryKey({ columns: [table.followerId, table.followeeId] })],
 );
+export const notifications = pgTable('notifications', {
+  id: text().primaryKey(),
+  position: position(),
+  userId: text().notNull(),
+  type: text().$type<AppNotification['type']>().notNull(),
+  text: text().notNull(),
+  date: text().notNull(),
+  read: boolean().notNull(),
+  habitId: text(),
+});
 export const habits = pgTable('habits', {
   ownerId: text(),
   visibility: text().$type<Visibility>(),
@@ -132,6 +143,7 @@ export const appState = pgTable('app_state', {
 });
 
 export const ddl = [
+  sql`CREATE TABLE IF NOT EXISTS notifications (id text PRIMARY KEY, position integer NOT NULL, "userId" text NOT NULL, type text NOT NULL, text text NOT NULL, date text NOT NULL, read boolean NOT NULL, "habitId" text)`,
   sql`CREATE TABLE IF NOT EXISTS habits (id text PRIMARY KEY, position integer NOT NULL, name text NOT NULL, frequency text NOT NULL, "createdDate" text NOT NULL, archived boolean, "freezeGrantStreaks" jsonb NOT NULL)`,
   sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS "ownerId" text`,
   sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS visibility text`,
