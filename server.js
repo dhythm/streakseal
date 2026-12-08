@@ -22,10 +22,12 @@ async function input(req, allowEmpty = false) {
 async function api(req, url) {
   if (req.method === 'GET') {
     if (url === '/api/state') return store.state();
+    if (url === '/api/wallet') return store.wallet();
     if (url === '/api/habits') return store.habits();
     if (url === '/api/capsules') return store.capsules();
   }
   if (req.method === 'POST') {
+    if (url === '/api/gacha/spin') return store.spin();
     if (url === '/api/habits') return store.createHabit(await input(req));
     if (url === '/api/capsules') return store.createCapsule(await input(req));
     if (url === '/api/demo/reset') return store.reset();
@@ -33,6 +35,10 @@ async function api(req, url) {
     const check = url.match(/^\/api\/habits\/([^/]+)\/checkin$/);
     const freeze = url.match(/^\/api\/habits\/([^/]+)\/freeze$/);
     const open = url.match(/^\/api\/capsules\/([^/]+)\/open$/);
+    const advance = url.match(/^\/api\/habits\/([^/]+)\/advance-checkin$/);
+    const hint = url.match(/^\/api\/capsules\/([^/]+)\/hint$/);
+    if (advance) return store.advanceCheckin(advance[1]);
+    if (hint) return store.useHint(hint[1]);
     if (check) return store.checkin(check[1]);
     if (freeze) return store.applyFreeze(freeze[1], (await input(req, true)).periodKey);
     if (open) return store.openCapsule(open[1]);

@@ -14,6 +14,9 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&
 const dateLabel = date => `${Number(date.slice(5,7))}月${Number(date.slice(8,10) || 1)}日`;
 const frequency = { daily:['毎日','日','今日'], weekly:['毎週','週','今週'], monthly:['毎月','か月','今月'] };
 let habits = [];
+let wallet;
+const ticketNames = { freeze:'お休み券', advance:'前倒しクリア券', hint:'ヒント券', spin:'ガチャ スピン' };
+const prizeNames = { freeze:ticketNames.freeze, advance:ticketNames.advance, hint:ticketNames.hint, again:'もう一回' };
 let busy = false;
 async function api(path, data) {
   const response = await fetch(`/api/${path}`, data === undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
@@ -30,10 +33,12 @@ function freezePanel(habit) {
   const used = habit.frozenPeriods.map(label).join('、');
   const target = habit.nextMissedPeriod;
   let action = '';
-  if (target) action = habit.freezeTickets > 0
+  if (target) action = wallet.freeze > 0
     ? `<button data-freeze="${habit.id}" data-period="${target}">${label(target)}をお休み券でカバーする</button>`
     : '<span>お休み券がありません</span>';
-  return `<div class="freeze-panel"><strong>${icon('ticket')} お休み券 ×${habit.freezeTickets}</strong>${used ? `<span>使用済み: ${used}</span>` : ''}${action}</div>`;
+  const advance = habit.nextPeriodPrechecked ? '<span class="status green">次の周期は前倒し済み</span>'
+    : wallet.advance > 0 && habit.status === 'active' ? `<button data-advance="${habit.id}">前倒しクリア券で次の周期を先にやる</button>` : '';
+  return used || action || advance ? `<div class="freeze-panel">${used ? `<span>お休み券 使用済み: ${used}</span>` : ''}${action}${advance}</div>` : '';
 }
 function habitCard(habit) {
   const [freq, unit, current] = frequency[habit.frequency];
@@ -52,10 +57,14 @@ function capsuleCard(item) {
   if (item.status === 'sealed') details = milestone
     ? `${item.milestoneTarget}周期続くと開きます（現在${item.progressPeriods}周期／あと${item.remainingPeriods}周期）`
     : `<strong class="countdown">あと${item.remainingDays}日</strong><span>（${item.remainingPeriods}周期）で開封</span>`;
+  if (item.status === 'sealed' && !milestone) {
+    if (item.hintRevealed) details += `<p class="freeze-hint">本文は${item.bodyLength}文字です</p>`;
+    else if (wallet.hint > 0) details += `<button data-hint="${item.id}">ヒント券で文字数をのぞく</button>`;
+  }
   if (item.status === 'openable') details = `<button class="primary" data-open="${item.id}">カプセルを開封</button>`;
   if (item.status === 'locked') details = `<b>あと${item.missedCount}${unit}続けていれば…</b><p>${dateLabel(item.firstMissedDate)}の周期に途切れていなければ、${dateLabel(item.openDate)}に開けられました。</p>`;
-  if (item.status === 'locked' && item.rescuable) details += '<p class="freeze-hint">この習慣のお休み券でカバーすれば、開封できるようになります。</p>';
-  if (item.status === 'opened') details = `<p class="letter">${escapeHtml(item.body)}</p><details><summary>チェックイン履歴 · ${item.history.length}周期</summary>${item.history.map(row=>`<span class="record">${row.periodKey} ${row.viaFreeze?'❄ お休み券':row.checked?'✓':'−'}</span>`).join('')}</details>`;
+  if (item.status === 'locked' && item.rescuable) details += '<p class="freeze-hint">お休み券でカバーすれば、開封できるようになります。</p>';
+  if (item.status === 'opened') details = `<p class="letter">${escapeHtml(item.body)}</p><details><summary>チェックイン履歴 · ${item.history.length}周期</summary>${item.history.map(row=>`<span class="record">${row.periodKey} ${row.viaFreeze?'❄ お休み券':row.viaAdvance?'✓ 前倒し':row.checked?'✓':'−'}</span>`).join('')}</details>`;
   const schedule = milestone ? '' : `<div>${icon('calendar')} 開封予定日：${dateLabel(item.openDate)}</div>`;
   return `<article class="panel capsule ${item.status}"><div class="cardtop"><span class="status ${tone}">${icon(item.status==='sealed'||item.status==='locked'?'lock':'mail')}${label}</span>${milestone ? '<span class="freq">節目</span>' : ''}<span class="habit-tag">${escapeHtml(habit.name)}</span></div><h3>${escapeHtml(item.title)}</h3><div class="sender">${icon('mail')} ${escapeHtml(item.authorName)}から</div><div class="capsulefoot">${schedule}<div>${details}</div></div></article>`;
 }
@@ -67,7 +76,11 @@ function periods() {
 }
 function sender() { const shown = form.elements.authorType.value==='supporter'; select('#sender').hidden=!shown; form.elements.authorName.required=shown; }
 async function refresh() {
-  const [state, rows, capsules] = await Promise.all([api('state'), api('habits'), api('capsules')]);
+  const [state, rows, capsules, inventory] = await Promise.all([api('state'), api('habits'), api('capsules'), api('wallet')]);
+  wallet = inventory;
+  select('#balances').innerHTML = Object.entries(ticketNames).map(([key,name]) => `<span class="freq">${name} ×${wallet[key === 'spin' ? 'spins' : key]}</span>`).join('');
+  select('#ticketLog').innerHTML = wallet.log.slice(0,5).map(entry => `<li>${dateLabel(entry.date)} · ${ticketNames[entry.ticket]} ${entry.action === 'gain' ? '+1' : '−1'} · ${escapeHtml(entry.label)}</li>`).join('');
+  select('#spin').disabled = !wallet.spins;
   habits = rows;
   select('#today').textContent = `${state.today.slice(0,4)}年${dateLabel(state.today)}`;
   select('#offset').textContent = `+${state.dayOffset}日`;
@@ -81,17 +94,35 @@ function notify(message) { const node=select('#notice'); node.textContent=messag
 async function action(path, data, message, completed) {
   if (busy) return;
   busy=true;
-  try { await api(path,data); if(completed) completed(); await refresh(); notify(message); }
+  try { const result = await api(path,data); if(completed) await completed(result); await refresh(); notify(message); }
   catch(err) { notify(err.message); } finally { busy=false; }
 }
 form.elements.habitId.onchange=periods; form.elements.authorType.onchange=sender;
+async function showPrize({ prize }) {
+  const result = select('#spinResult');
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    result.setAttribute('aria-busy', 'true');
+    for (const name of Object.values(prizeNames)) {
+      result.textContent = name;
+      await new Promise(resolve => setTimeout(resolve, 120));
+    }
+  }
+  result.textContent = `ガチャ結果：${prizeNames[prize]}！`;
+  result.removeAttribute('aria-busy');
+}
 document.addEventListener('click',event=>{
   const button=event.target.closest('button'); if(!button || busy) return;
   if(button.dataset.dialog) select('#'+button.dataset.dialog).showModal();
   if(button.hasAttribute('data-close')) button.closest('dialog').close();
   if(button.dataset.days) action('demo/advance',{days:Number(button.dataset.days)},'デモ時計を進めました');
-  if(button.id==='reset' && confirm('追加したデータを削除し、初期状態に戻しますか？')) action('demo/reset',{},'初期状態に戻しました');
-  if(button.dataset.check) action(`habits/${button.dataset.check}/checkin`,{},'チェックインしました');
+  if(button.id==='reset' && confirm('追加したデータを削除し、初期状態に戻しますか？')) action('demo/reset',{},'初期状態に戻しました',()=>{select('#spinResult').textContent='';});
+  if(button.id==='spin') {
+    button.disabled = true;
+    action('gacha/spin',{},'抽選しました',showPrize).finally(()=>{button.disabled=!wallet.spins;});
+  }
+  if(button.dataset.check) action(`habits/${button.dataset.check}/checkin`,{},'チェックインしました。ガチャが回せます');
+  if(button.dataset.advance) action(`habits/${button.dataset.advance}/advance-checkin`,{},'次の周期を前倒ししました');
+  if(button.dataset.hint) action(`capsules/${button.dataset.hint}/hint`,{},'手紙の文字数を確認しました');
   if(button.dataset.freeze) action(`habits/${button.dataset.freeze}/freeze`,{periodKey:button.dataset.period},'お休み券でカバーしました');
   if(button.dataset.open) action(`capsules/${button.dataset.open}/open`,{},'カプセルを開封しました');
 });

@@ -6,3 +6,4 @@
 .freeze-panel strong,.freeze-hint{color:var(--primary)}
 .milestone-progress{display:grid;gap:4px;margin:12px 0;font-size:12px;color:var(--text-secondary)}
 .milestone-progress progress{width:100%;accent-color:var(--primary)}
+.wallet{margin-top:15px;padding:16px 22px}.wallet-row,.balances{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.wallet h2{font-size:17px}.balances{flex:1 1 auto}.wallet .freq{white-space:nowrap}#ticketLog{border-top:1px solid var(--border);padding:8px 0 0;margin:10px 0 0;list-style:none;font-size:12px;color:var(--text-secondary);overflow-wrap:anywhere}#spinResult:not(:empty){margin-top:8px;color:var(--primary);font-weight:650}#spin:disabled{opacity:.5;cursor:not-allowed}
