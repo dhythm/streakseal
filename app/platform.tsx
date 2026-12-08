@@ -14,6 +14,7 @@ import {
   periodLabel,
 } from './labels';
 import type { Action } from './ui-types';
+import { Lineage } from './lineage';
 
 export type DiscoverFilters = {
   q: string;
@@ -68,6 +69,7 @@ export function Challenge({
       <article className="challenge-card">
         <span className="platform-badge">卒業</span>
         <h3>{item.graduation.title}</h3>
+        {item.lineage && <Lineage lineage={item.lineage} />}
         <p className="detail">
           {periodLabel(item.graduation.date, 'daily')} 卒業
         </p>
@@ -82,6 +84,7 @@ export function Challenge({
         さんの挑戦
       </p>
       <h3>{item.name}</h3>
+      {item.lineage && <Lineage lineage={item.lineage} />}
       <div className="habit-sub">
         <span className="freq platform-badge">{frequencyLabel(item)}</span>
         <span className="platform-badge">{item.category}</span>
@@ -139,6 +142,25 @@ export function Challenge({
                 : '応援する'}
             </button>
           </form>
+          {!active && (
+            <button
+              className="quiet"
+              onClick={() => {
+                if (
+                  window.confirm(
+                    `「${item.name}」を引き継ぎますか？\n記録はゼロから始まり、元のカプセルは引き継ぎません。`,
+                  )
+                )
+                  void action(
+                    `habits/${item.habitId}/inherit`,
+                    {},
+                    '挑戦を引き継ぎ、自分の習慣に追加しました',
+                  );
+              }}
+            >
+              引き継ぐ
+            </button>
+          )}
           {showFollow && (
             <FollowButton
               id={item.owner.id}

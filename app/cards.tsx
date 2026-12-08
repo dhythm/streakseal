@@ -7,6 +7,7 @@ import type {
 } from '../lib/types';
 import type { Action } from './ui-types';
 import { Frost, Icon } from './art';
+import { Lineage } from './lineage';
 import {
   dateLabel,
   periodLabel,
@@ -146,6 +147,7 @@ export function HabitCard({
         </span>
         <div>
           <h3>{habit.name}</h3>
+          {habit.lineage && <Lineage lineage={habit.lineage} />}
           <p className="habit-sub">
             <span className="freq">{frequencyLabel(habit)}</span>
             <span className="platform-badge">{habit.category}</span>

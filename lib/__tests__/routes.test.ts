@@ -3,6 +3,7 @@ import { POST as createHabit } from '../../app/api/habits/route';
 import { POST as checkin } from '../../app/api/habits/[id]/checkin/route';
 import { POST as graduate } from '../../app/api/habits/[id]/graduate/route';
 import { POST as cheer } from '../../app/api/habits/[id]/cheer/route';
+import { POST as inherit } from '../../app/api/habits/[id]/inherit/route';
 import {
   GET as capsules,
   POST as createCapsule,
@@ -47,6 +48,20 @@ beforeEach(async () => {
 });
 const post = (body: string) =>
   new Request(url, { method: 'POST', body, headers: { Cookie: cookie } });
+
+it('引き継ぎAPIはログインを必須とし、作成した習慣を返す', async () => {
+  const params = { params: Promise.resolve({ id: 'aoi-diary' }) };
+  expect(
+    (await inherit(new Request(url, { method: 'POST' }), params)).status,
+  ).toBe(401);
+  const response = await inherit(post(''), params);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    name: '日記',
+    currentStreak: 0,
+    lineage: { fromHabitId: 'aoi-diary', generation: 1 },
+  });
+});
 
 it('卒業APIは任意のメッセージを検証し、空の本文でも卒業できる', async () => {
   const params = { params: Promise.resolve({ id: 'run' }) };

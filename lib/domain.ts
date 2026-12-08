@@ -443,6 +443,7 @@ export function domain(db: Database, backupKey: Buffer) {
     );
     return {
       ...habitViewAt(habit, today, records),
+      ...(habit.lineage && { lineage: habit.lineage }),
       timeline,
       visibility: habit.visibility,
       category: habit.category,
@@ -703,6 +704,9 @@ export function domain(db: Database, backupKey: Buffer) {
     };
   }
   function createHabit(input: Input) {
+    return newHabit(input);
+  }
+  function newHabit(input: Input, lineage?: Habit['lineage']) {
     requireUser();
     const name = text(input.name);
     const frequency = input.frequency;
@@ -719,6 +723,7 @@ export function domain(db: Database, backupKey: Buffer) {
       ),
       frequency,
       ...schedule(frequency, input.weekdays),
+      ...(lineage && { lineage }),
       archived: false,
       createdDate: state().today,
       freezeGrantStreaks: [],
@@ -730,6 +735,35 @@ export function domain(db: Database, backupKey: Buffer) {
     db.prechecks[habit.id] = new Set();
     db.capsules.push(...createMilestones(habit));
     return habitView(habit);
+  }
+  function inheritHabit(habitId: string) {
+    const actor = requireUser();
+    const source = byId(db.habits, habitId);
+    if (source.ownerId === actor.id) fail(400, '自分の挑戦は引き継げません。');
+    if (!published(source)) fail(400, '公開中の挑戦だけ引き継げます。');
+    const { status, maxStreak } = habitViewAt(source, state().today);
+    if (source.graduatedAt || status !== 'broken')
+      fail(400, '途切れた挑戦だけ引き継げます。');
+    const owner = byId(db.users, source.ownerId);
+    const { name, frequency, category, weekdays } = source;
+    const inherited = newHabit(
+      { name, frequency, category, weekdays },
+      {
+        fromUserId: owner.id,
+        fromUserName: owner.name,
+        fromHabitId: source.id,
+        fromHabitName: name,
+        originalMaxStreak: maxStreak,
+        generation: (source.lineage?.generation ?? 0) + 1,
+      },
+    );
+    notify(
+      owner.id,
+      'inherit',
+      `${actor.name}さんがあなたの『${name}』を引き継ぎました`,
+      source.id,
+    );
+    return inherited;
   }
   function habits() {
     requireUser();
@@ -1396,6 +1430,7 @@ export function domain(db: Database, backupKey: Buffer) {
       name: habit.name,
       frequency: habit.frequency,
       ...(habit.weekdays && { weekdays: habit.weekdays }),
+      ...(habit.lineage && { lineage: habit.lineage }),
       isDueToday,
       category: habit.category,
       owner: { id, name },
@@ -1752,6 +1787,15 @@ export function domain(db: Database, backupKey: Buffer) {
           isVisibility(habit.visibility) &&
           isCategory(habit.category) &&
           typeof habit.name === 'string' &&
+          (habit.lineage === undefined ||
+            (object(habit.lineage) &&
+              knownUser(habit.lineage.fromUserId) &&
+              identifier(habit.lineage.fromHabitId) &&
+              typeof habit.lineage.fromUserName === 'string' &&
+              typeof habit.lineage.fromHabitName === 'string' &&
+              count(habit.lineage.originalMaxStreak) &&
+              count(habit.lineage.generation) &&
+              habit.lineage.generation > 0)) &&
           (habit.archived === undefined ||
             typeof habit.archived === 'boolean') &&
           isFrequency(habit.frequency) &&
@@ -1776,9 +1820,14 @@ export function domain(db: Database, backupKey: Buffer) {
           object(item) &&
           identifier(item.id) &&
           knownUser(item.userId) &&
-          ['cheer', 'follow', 'openable', 'milestone', 'promise'].some(
-            (type) => type === item.type,
-          ) &&
+          [
+            'cheer',
+            'follow',
+            'openable',
+            'milestone',
+            'promise',
+            'inherit',
+          ].some((type) => type === item.type) &&
           typeof item.text === 'string' &&
           date(item.date) &&
           typeof item.read === 'boolean' &&
@@ -2067,6 +2116,7 @@ export function domain(db: Database, backupKey: Buffer) {
     spin,
     gachaHistory,
     createHabit,
+    inheritHabit,
     checkin,
     applyFreeze,
     revive,

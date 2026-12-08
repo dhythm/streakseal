@@ -42,7 +42,7 @@ interface LatestCheerComment {
 export interface AppNotification {
   id: string;
   userId: string;
-  type: 'cheer' | 'follow' | 'openable' | 'milestone' | 'promise';
+  type: 'cheer' | 'follow' | 'openable' | 'milestone' | 'promise' | 'inherit';
   text: string;
   date: string;
   read: boolean;
@@ -64,6 +64,7 @@ export interface UserSummary extends User {
   followedByMe: boolean;
 }
 export interface DiscoverItem {
+  lineage?: HabitLineage;
   graduation?: GraduationRecord & { title: string; body: string; date: string };
   habitId: string;
   name: string;
@@ -108,7 +109,16 @@ export interface FeedData {
   following: UserSummary[];
   items: FeedItem[];
 }
+export interface HabitLineage {
+  fromUserId: string;
+  fromUserName: string;
+  fromHabitId: string;
+  fromHabitName: string;
+  originalMaxStreak: number;
+  generation: number;
+}
 export interface Habit {
+  lineage?: HabitLineage;
   ownerId: string;
   visibility: Visibility;
   category: Category;
@@ -236,6 +246,7 @@ type HabitStatus =
   | { status: 'active'; brokePeriod: null };
 export type HabitView = Pick<
   Habit,
+  | 'lineage'
   | 'id'
   | 'name'
   | 'frequency'

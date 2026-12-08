@@ -39,6 +39,7 @@ const store = {
   spin: command((store) => store.spin),
   gachaHistory: command((store) => store.gachaHistory),
   createHabit: command((store) => store.createHabit),
+  inheritHabit: command((store) => store.inheritHabit),
   checkin: command((store) => store.checkin),
   applyFreeze: command((store) => store.applyFreeze),
   revive: command((store) => store.revive),

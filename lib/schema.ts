@@ -16,6 +16,7 @@ import type {
   GroupCapsule,
   Database,
   Frequency,
+  HabitLineage,
   Prize,
   Ticket,
   Visibility,
@@ -62,6 +63,7 @@ export const notifications = pgTable('notifications', {
   habitId: text(),
 });
 export const habits = pgTable('habits', {
+  lineage: jsonb().$type<HabitLineage>(),
   ownerId: text(),
   visibility: text().$type<Visibility>(),
   category: text().$type<Category>(),
@@ -167,6 +169,7 @@ export const ddl = [
   sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS visibility text`,
   sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS category text`,
   sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS weekdays jsonb`,
+  sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS lineage jsonb`,
   sql`ALTER TABLE habits ADD COLUMN IF NOT EXISTS "graduatedAt" text`,
   sql`CREATE TABLE IF NOT EXISTS users (id text PRIMARY KEY, position integer NOT NULL, name text NOT NULL, bio text NOT NULL)`,
   sql`CREATE TABLE IF NOT EXISTS accounts (id text PRIMARY KEY, position integer NOT NULL, "userId" text NOT NULL REFERENCES users DEFERRABLE INITIALLY DEFERRED, "providerId" text NOT NULL, "accountId" text NOT NULL, "createdAt" text NOT NULL)`,
