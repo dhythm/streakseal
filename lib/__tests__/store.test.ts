@@ -168,7 +168,7 @@ describe('ガチャ', () => {
     '%s の上限では「もう一回」に変換して記録する',
     async (ticket, roll, limit) => {
       const backup = await store.exportData();
-      backup.wallet[ticket] = limit;
+      backup.wallets.me[ticket] = limit;
       await store.importData(backup);
       vi.spyOn(Math, 'random').mockReturnValue(roll);
       expect(await store.spin()).toMatchObject({
@@ -196,9 +196,12 @@ describe('バックアップ', () => {
   it.each([
     [{ app: 'other' }, 'streakseal のバックアップを指定してください。'],
     [{ version: 1 }, 'バックアップのバージョンに対応していません。'],
-    [{ wallet: { spins: -1 } }, 'チケットの所持数が正しくありません。'],
     [
-      { gachaLog: [{ date: '2025-01-31', prize: 'other' }] },
+      { wallets: { me: { spins: -1 } } },
+      'チケットの所持数が正しくありません。',
+    ],
+    [
+      { gachaLogs: { me: [{ date: '2025-01-31', prize: 'other' }] } },
       'ガチャ履歴が正しくありません。',
     ],
     [

@@ -39,6 +39,7 @@ const store = {
   supportRequests: command((store) => store.supportRequests),
   respondSupportRequest: command((store) => store.respondSupportRequest),
   wallet: command((store) => store.wallet),
+  giftFreeze: command((store) => store.giftFreeze),
   spin: command((store) => store.spin),
   gachaHistory: command((store) => store.gachaHistory),
   createHabit: command((store) => store.createHabit),

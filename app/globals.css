@@ -161,6 +161,8 @@ main { padding-bottom: 72px; }
 #limitNote { grid-column: 2 / -1; font-size: var(--t-xs); color: var(--slate); }
 .wallet-logs { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 8px 40px; font-size: var(--t-xs); color: var(--slate); }
 .wallet-logs:empty { display: none; }
+.wallet-gift { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: var(--t-s); }
+.wallet-gift select { width: auto; max-width: 100%; }
 .wallet-logs h3 { font-size: var(--t-xs); font-weight: 700; color: var(--ink); margin-bottom: 2px; }
 #gachaResults, #ticketLog { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
 #gachaResults li, #ticketLog li { display: flex; gap: 10px; }

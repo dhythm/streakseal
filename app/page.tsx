@@ -134,6 +134,7 @@ export default function HomePage() {
             </section>
           )}
           <Wallet
+            action={action}
             wallet={wallet}
             history={history}
             prize={prize}

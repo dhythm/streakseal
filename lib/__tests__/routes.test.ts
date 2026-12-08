@@ -9,6 +9,7 @@ import {
   POST as createCapsule,
 } from '../../app/api/capsules/route';
 import { GET as backup } from '../../app/api/export/route';
+import { POST as gift } from '../../app/api/wallet/gift/route';
 import { POST as advance } from '../../app/api/demo/advance/route';
 import { POST as reset } from '../../app/api/demo/reset/route';
 import { POST as open } from '../../app/api/capsules/[id]/open/route';
@@ -48,6 +49,17 @@ beforeEach(async () => {
 });
 const post = (body: string) =>
   new Request(url, { method: 'POST', body, headers: { Cookie: cookie } });
+
+it('譲渡APIはログインと宛先を確認し、自分の更新後の残高を返す', async () => {
+  const body = JSON.stringify({ toUserId: 'miho' });
+  expect((await gift(new Request(url, { method: 'POST', body }))).status).toBe(
+    401,
+  );
+  expect((await gift(post('{}'))).status).toBe(400);
+  const response = await gift(post(body));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ freeze: 1 });
+});
 
 it('引き継ぎAPIはログインを必須とし、作成した習慣を返す', async () => {
   const params = { params: Promise.resolve({ id: 'aoi-diary' }) };

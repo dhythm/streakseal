@@ -1,5 +1,6 @@
 import type { DashboardData, Ticket } from '../lib/types';
-import type { PrizeDisplay } from './ui-types';
+import { useState } from 'react';
+import type { Action, PrizeDisplay } from './ui-types';
 import { Icon } from './art';
 import { dateLabel, ticketNames, prizeNames } from './labels';
 
@@ -11,12 +12,14 @@ const ticketHelp = {
 };
 
 export function Wallet({
+  action,
   wallet,
   history,
   prize,
   spinning,
   spin,
 }: {
+  action: Action;
   wallet?: DashboardData['wallet'];
   history: DashboardData['history'];
   prize: PrizeDisplay | null;
@@ -24,6 +27,8 @@ export function Wallet({
   spin: () => void;
 }) {
   const limits = wallet?.nearLimit || [];
+  const [toUserId, setToUserId] = useState('');
+  const recipient = wallet?.recipients.find((user) => user.id === toUserId);
   return (
     <section className="wallet" id="tickets" aria-labelledby="walletTitle">
       <div className="wallet-head">
@@ -92,6 +97,50 @@ export function Wallet({
             )
             .join('') + '上限の券に当選すると「もう一回」に変わります。'}
       </p>
+      {wallet && (
+        <form
+          className="wallet-gift"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (recipient && wallet.freeze)
+              void action(
+                'wallet/gift',
+                { toUserId: recipient.id },
+                `${recipient.name}さんにお休み券を譲りました。`,
+                () => setToUserId(''),
+              );
+          }}
+        >
+          <label htmlFor="giftRecipient">お休み券を譲る</label>
+          <select
+            id="giftRecipient"
+            disabled={!wallet.recipients.length}
+            value={recipient?.id ?? ''}
+            onChange={(event) => setToUserId(event.target.value)}
+          >
+            <option value="">
+              {wallet.recipients.length
+                ? '相手を選んでください'
+                : '譲れる相手がいません'}
+            </option>
+            {wallet.recipients.map((user) => (
+              <option key={user.id} value={user.id}>
+                {user.name}
+              </option>
+            ))}
+          </select>
+          <button className="ink" disabled={!wallet.freeze || !recipient}>
+            1枚譲る
+          </button>
+          {!wallet.freeze ? (
+            <span>譲れるお休み券がありません。</span>
+          ) : (
+            !wallet.recipients.length && (
+              <span>フォローしている人やフォロワーに譲れます。</span>
+            )
+          )}
+        </form>
+      )}
       <div className="wallet-logs">
         <div id="gachaHistory" hidden={!history.length}>
           <h3>ガチャ履歴</h3>

@@ -95,6 +95,7 @@ it('1人の未達で全員が開けなくなり、その習慣のお休み券で
     const item = await view(id, user);
     expect(item).toMatchObject({
       status: 'locked',
+      rescuable: false,
       groupMembers: [
         { status: 'active' },
         { name: 'ミホ', habitName: '読書', status: 'broken' },
@@ -109,6 +110,8 @@ it('1人の未達で全員が開けなくなり、その習慣のお休み券で
       expect.stringContaining('封印'),
     ]);
   }
+  await store.giftFreeze({ toUserId: 'miho' });
+  expect(await view(id, 'me')).toMatchObject({ rescuable: true });
   await withActor('miho', () => store.applyFreeze('miho-book', start));
   expect(await view(id, 'miho')).toMatchObject({ status: 'openable' });
 });

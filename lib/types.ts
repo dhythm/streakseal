@@ -42,7 +42,14 @@ interface LatestCheerComment {
 export interface AppNotification {
   id: string;
   userId: string;
-  type: 'cheer' | 'follow' | 'openable' | 'milestone' | 'promise' | 'inherit';
+  type:
+    | 'cheer'
+    | 'follow'
+    | 'openable'
+    | 'milestone'
+    | 'promise'
+    | 'inherit'
+    | 'gift';
   text: string;
   date: string;
   read: boolean;
@@ -192,13 +199,13 @@ export type LimitedTicket = 'freeze' | 'advance' | 'hint';
 export type Ticket = LimitedTicket | 'spin';
 export type Prize = LimitedTicket | 'again';
 export type Wallet = Record<LimitedTicket | 'spins', number>;
-interface TicketEntry {
+export interface TicketEntry {
   date: string;
   ticket: Ticket;
   action?: 'gain' | 'use';
   label: string;
 }
-interface GachaEntry {
+export interface GachaEntry {
   date: string;
   prize: Prize;
 }
@@ -223,9 +230,9 @@ export interface Database {
   settledDate: string;
   habits: Habit[];
   capsules: Capsule[];
-  wallet: Wallet;
-  ticketLog: TicketEntry[];
-  gachaLog: GachaEntry[];
+  wallets: Record<string, Wallet>;
+  ticketLogs: Record<string, TicketEntry[]>;
+  gachaLogs: Record<string, GachaEntry[]>;
   supportRequests: SupportRequest[];
   checkins: PeriodRecords;
   freezes: PeriodRecords;
@@ -236,7 +243,7 @@ type RecordKey = 'checkins' | 'freezes' | 'prechecks' | 'repairs';
 export type Backup = Omit<Database, RecordKey | 'sessions'> &
   Record<RecordKey, Record<string, string[]>> & {
     app: 'streakseal';
-    version: 2;
+    version: 3;
     exportedAt: string;
     sealedPromises?: string;
   };
@@ -418,6 +425,7 @@ export interface DashboardData {
   habits: HabitView[];
   capsules: CapsuleView[];
   wallet: Wallet & {
+    recipients: Pick<User, 'id' | 'name'>[];
     log: TicketEntry[];
     limits: Record<LimitedTicket, number>;
     nearLimit: LimitedTicket[];

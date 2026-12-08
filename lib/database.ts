@@ -136,23 +136,28 @@ async function load(tx: Transaction): Promise<Database> {
           }),
         };
   });
-  const [{ spins, freeze, advance, hint }] = await tx
+  const wallets = Object.fromEntries(
+    (await tx.select().from(schema.wallet)).map(
+      ({ userId, ...balance }) => [userId, balance] as const,
+    ),
+  );
+  const ticketLogs: Database['ticketLogs'] = {};
+  for (const { userId, date, ticket, action, label } of await tx
     .select()
-    .from(schema.wallet);
-  const ticketLog = (
-    await tx.select().from(schema.walletLog).orderBy(schema.walletLog.position)
-  ).map(({ date, ticket, action, label }) => ({
-    date,
-    ticket,
-    label,
-    ...(action !== null && { action }),
-  }));
-  const gachaLog = (
-    await tx
-      .select()
-      .from(schema.gachaHistory)
-      .orderBy(schema.gachaHistory.position)
-  ).map(({ date, prize }) => ({ date, prize }));
+    .from(schema.walletLog)
+    .orderBy(schema.walletLog.position))
+    (ticketLogs[userId] ??= []).push({
+      date,
+      ticket,
+      label,
+      ...(action !== null && { action }),
+    });
+  const gachaLogs: Database['gachaLogs'] = {};
+  for (const { userId, date, prize } of await tx
+    .select()
+    .from(schema.gachaHistory)
+    .orderBy(schema.gachaHistory.position))
+    (gachaLogs[userId] ??= []).push({ date, prize });
   const supportRequests = (
     await tx
       .select()
@@ -241,9 +246,9 @@ async function load(tx: Transaction): Promise<Database> {
     freezes,
     repairs,
     prechecks,
-    wallet: { spins, freeze, advance, hint },
-    ticketLog,
-    gachaLog,
+    wallets,
+    ticketLogs,
+    gachaLogs,
     supportRequests,
   };
 }
@@ -253,6 +258,10 @@ function rows(data: Database) {
     items.map((item, position) => ({ ...item, position }));
   const newestFirst = <Item>(items: Item[]) =>
     items.map((item, index) => ({ ...item, position: index - items.length }));
+  const userLogs = <Item>(logs: Record<string, Item[]>) =>
+    Object.entries(logs).flatMap(([userId, items]) =>
+      newestFirst(items).map((item) => ({ ...item, userId })),
+    );
   return {
     habits: ordered(data.habits),
     users: ordered(data.users),
@@ -290,9 +299,12 @@ function rows(data: Database) {
         viaAdvance: data.prechecks[habitId].has(periodKey),
       })),
     ),
-    wallet: [{ id: 1, ...data.wallet }],
-    walletLog: newestFirst(data.ticketLog),
-    gachaHistory: newestFirst(data.gachaLog),
+    wallet: Object.entries(data.wallets).map(([userId, balance]) => ({
+      ...balance,
+      userId,
+    })),
+    walletLog: userLogs(data.ticketLogs),
+    gachaHistory: userLogs(data.gachaLogs),
     appState: [
       { key: 'dayOffset', value: data.dayOffset },
       { key: 'settledDate', value: data.settledDate },
@@ -399,18 +411,18 @@ async function save(tx: Transaction, before: Rows | undefined, after: Rows) {
     before?.supportRequests ?? [],
     after.supportRequests,
   );
-  await sync(tx, schema.wallet, ['id'], before?.wallet ?? [], after.wallet);
+  await sync(tx, schema.wallet, ['userId'], before?.wallet ?? [], after.wallet);
   await sync(
     tx,
     schema.walletLog,
-    ['position'],
+    ['userId', 'position'],
     before?.walletLog ?? [],
     after.walletLog,
   );
   await sync(
     tx,
     schema.gachaHistory,
-    ['position'],
+    ['userId', 'position'],
     before?.gachaHistory ?? [],
     after.gachaHistory,
   );

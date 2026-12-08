@@ -43,6 +43,8 @@ import type {
   Ticket,
   TimelineEvent,
   Wallet,
+  TicketEntry,
+  GachaEntry,
 } from './types';
 type Input = Record<string, unknown>;
 function validConditions(value: unknown): value is ExtraCondition[] {
@@ -237,15 +239,32 @@ export function domain(db: Database, backupKey: Buffer) {
       rows.find((row) => row.id === id) || fail(404, '対象が見つかりません。')
     );
   }
+  function balance(userId: string): Wallet {
+    return db.wallets[userId] ?? { spins: 0, freeze: 0, advance: 0, hint: 0 };
+  }
+  function connected(userId: string) {
+    return (
+      userId !== db.currentUserId &&
+      db.follows.some(
+        ({ followerId, followeeId }) =>
+          (followerId === db.currentUserId && followeeId === userId) ||
+          (followeeId === db.currentUserId && followerId === userId),
+      )
+    );
+  }
   function wallet(): DashboardData['wallet'] {
-    requireUser();
+    const { id } = requireUser();
     state();
+    const mine = balance(id);
     const nearLimit = (Object.keys(ticketLimits) as LimitedTicket[]).filter(
-      (ticket) => db.wallet[ticket] >= ticketLimits[ticket] - 1,
+      (ticket) => mine[ticket] >= ticketLimits[ticket] - 1,
     );
     return {
-      ...db.wallet,
-      log: db.ticketLog.slice(0, 20),
+      ...mine,
+      recipients: db.users
+        .filter((user) => connected(user.id))
+        .map(({ id, name }) => ({ id, name })),
+      log: (db.ticketLogs[id] ?? []).slice(0, 20),
       limits: { ...ticketLimits },
       nearLimit,
     };
@@ -324,23 +343,46 @@ export function domain(db: Database, backupKey: Buffer) {
       };
   }
   function gachaHistory(): DashboardData['history'] {
-    requireUser();
-    return db.gachaLog.slice(0, 20);
+    const { id } = requireUser();
+    return (db.gachaLogs[id] ?? []).slice(0, 20);
   }
   function changeTicket(
+    userId: string,
     ticket: Ticket,
     action: 'use' | 'gain',
     label: string,
     date = state().today,
   ) {
     const key = ticket === 'spin' ? 'spins' : ticket;
-    db.wallet[key] += action === 'gain' ? 1 : -1;
-    db.ticketLog.unshift({ date, action, ticket, label });
+    (db.wallets[userId] ??= balance(userId))[key] += action === 'gain' ? 1 : -1;
+    (db.ticketLogs[userId] ??= []).unshift({ date, action, ticket, label });
+  }
+  function giftFreeze({ toUserId }: Input) {
+    const sender = requireUser();
+    const { today } = state();
+    const recipient = db.users.find((user) => user.id === toUserId);
+    if (!recipient || !connected(recipient.id))
+      fail(400, 'つながりのある相手を選んでください。');
+    if (!balance(sender.id).freeze) fail(400, 'お休み券がありません。');
+    if (balance(recipient.id).freeze >= ticketLimits.freeze)
+      fail(400, '相手のお休み券が上限に達しています。');
+    const received = `${sender.name}さんからお休み券をもらった`;
+    changeTicket(
+      sender.id,
+      'freeze',
+      'use',
+      `${recipient.name}さんにお休み券を譲った`,
+      today,
+    );
+    changeTicket(recipient.id, 'freeze', 'gain', received, today);
+    notify(recipient.id, 'gift', received);
+    return wallet();
   }
   function spin() {
-    requireUser();
+    const { id } = requireUser();
     const { today } = state();
-    if (!db.wallet.spins) fail(400, 'スピン権がありません。');
+    const mine = balance(id);
+    if (!mine.spins) fail(400, 'スピン権がありません。');
     const roll = Math.random();
     let prize: Prize =
       roll < 0.3
@@ -350,17 +392,19 @@ export function domain(db: Database, backupKey: Buffer) {
           : roll < 0.8
             ? 'hint'
             : 'again';
-    if (prize !== 'again' && db.wallet[prize] >= ticketLimits[prize])
+    if (prize !== 'again' && mine[prize] >= ticketLimits[prize])
       prize = 'again';
-    changeTicket('spin', 'use', 'ガチャを回した', today);
+    changeTicket(id, 'spin', 'use', 'ガチャを回した', today);
     changeTicket(
+      id,
       prize === 'again' ? 'spin' : prize,
       'gain',
       prize === 'again' ? 'ガチャでもう一回' : 'ガチャで当選',
       today,
     );
-    db.gachaLog.unshift({ date: today, prize });
-    if (db.gachaLog.length > gachaLogLimit) db.gachaLog.pop();
+    const log = (db.gachaLogs[id] ??= []);
+    log.unshift({ date: today, prize });
+    if (log.length > gachaLogLimit) log.pop();
     return { prize, wallet: wallet() };
   }
   function history(
@@ -573,7 +617,11 @@ export function domain(db: Database, backupKey: Buffer) {
       const records = start ? history(habit, start, end) : [];
       if (habitId === meta.habitId) creatorHistory = records;
       const gaps = records.filter((record) => !record.checked);
-      if (gaps.length && habit.graduatedAt) canCoverMisses = false;
+      if (
+        gaps.length &&
+        (habit.graduatedAt || gaps.length > balance(habit.ownerId).freeze)
+      )
+        canCoverMisses = false;
       for (const record of gaps)
         missed.push(
           record.periodKey + (habit.frequency === 'monthly' ? '-01' : ''),
@@ -609,7 +657,7 @@ export function domain(db: Database, backupKey: Buffer) {
         status: 'locked',
         missedCount: missed.length,
         firstMissedDate: missed.sort()[0],
-        rescuable: canCoverMisses && missed.length <= db.wallet.freeze,
+        rescuable: canCoverMisses,
       };
     if (today >= openDate) return { ...dated, status: 'openable' };
     const habit = byId(db.habits, meta.habitId);
@@ -713,7 +761,7 @@ export function domain(db: Database, backupKey: Buffer) {
       rescuable:
         !habit.graduatedAt &&
         !meta.repairLockedPeriod &&
-        missed.length <= db.wallet.freeze,
+        missed.length <= balance(habit.ownerId).freeze,
       firstMissedDate:
         missed[0].periodKey + (habit.frequency === 'monthly' ? '-01' : ''),
     };
@@ -858,8 +906,9 @@ export function domain(db: Database, backupKey: Buffer) {
       !habit.freezeGrantStreaks.includes(streak)
     ) {
       habit.freezeGrantStreaks.push(streak);
-      if (db.wallet.freeze < ticketLimits.freeze)
+      if (balance(habit.ownerId).freeze < ticketLimits.freeze)
         changeTicket(
+          habit.ownerId,
           'freeze',
           'gain',
           `${habit.name}の${streak}周期達成`,
@@ -954,7 +1003,12 @@ export function domain(db: Database, backupKey: Buffer) {
       return habitView(habit);
     return withCapsuleNotifications(() => {
       db.checkins[id].add(key);
-      changeTicket('spin', 'gain', `${habit.name}にチェックイン`);
+      changeTicket(
+        habit.ownerId,
+        'spin',
+        'gain',
+        `${habit.name}にチェックイン`,
+      );
       const view = habitView(habit);
       grantStreakTicket(habit, view.currentStreak);
       return view;
@@ -998,7 +1052,7 @@ export function domain(db: Database, backupKey: Buffer) {
     requireUser();
     const habit = unfinishedHabit(id);
     const today = state().today;
-    if (!db.wallet.freeze) fail(400, 'お休み券がありません');
+    if (!balance(db.currentUserId).freeze) fail(400, 'お休み券がありません');
     const target = history(habit, habit.createdDate, today).find(
       (row) =>
         !row.checked &&
@@ -1008,7 +1062,12 @@ export function domain(db: Database, backupKey: Buffer) {
     return withCapsuleNotifications(
       () => {
         db.freezes[id].add(target.periodKey);
-        changeTicket('freeze', 'use', `${habit.name}の欠けをカバー`);
+        changeTicket(
+          db.currentUserId,
+          'freeze',
+          'use',
+          `${habit.name}の欠けをカバー`,
+        );
         return habitView(habit);
       },
       id,
@@ -1018,7 +1077,8 @@ export function domain(db: Database, backupKey: Buffer) {
   function advanceCheckin(id: string) {
     requireUser();
     const habit = unfinishedHabit(id);
-    if (!db.wallet.advance) fail(400, '前倒しクリア券がありません。');
+    if (!balance(db.currentUserId).advance)
+      fail(400, '前倒しクリア券がありません。');
     if (habitView(habit).status === 'broken')
       fail(400, '継続中の習慣にだけ使えます');
     const key = next(
@@ -1033,14 +1093,19 @@ export function domain(db: Database, backupKey: Buffer) {
     )
       fail(400, '次の周期はチェック済みです。');
     db.prechecks[id].add(key);
-    changeTicket('advance', 'use', `${habit.name}の次の周期を前倒し`);
+    changeTicket(
+      db.currentUserId,
+      'advance',
+      'use',
+      `${habit.name}の次の周期を前倒し`,
+    );
     return habitView(habit);
   }
   function useHint(id: string) {
     requireUser();
     const capsule = byId(db.capsules, id);
     ownHabit(capsule.habitId);
-    if (!db.wallet.hint) fail(400, 'ヒント券がありません。');
+    if (!balance(db.currentUserId).hint) fail(400, 'ヒント券がありません。');
     if (
       !['letter', 'anniversary'].includes(capsule.kind) ||
       capsuleView(capsule).status !== 'sealed'
@@ -1048,7 +1113,7 @@ export function domain(db: Database, backupKey: Buffer) {
       fail(400, '封印中の手紙にだけ使えます。');
     if (capsule.hintRevealed) fail(400, 'この手紙のヒントは使用済みです。');
     capsule.hintRevealed = true;
-    changeTicket('hint', 'use', '封印中の手紙の文字数を確認');
+    changeTicket(db.currentUserId, 'hint', 'use', '封印中の手紙の文字数を確認');
     return capsuleView(capsule);
   }
   function createGroupCapsule(input: Input) {
@@ -1357,7 +1422,8 @@ export function domain(db: Database, backupKey: Buffer) {
       advance: { gain: 0, use: 0 },
       hint: { gain: 0, use: 0 },
     };
-    for (const { date, action, ticket } of db.ticketLog) {
+    for (const { date, action, ticket } of db.ticketLogs[db.currentUserId] ??
+      []) {
       if (inRange(date) && (action === 'gain' || action === 'use'))
         tickets[ticket][action]++;
     }
@@ -1880,7 +1946,7 @@ export function domain(db: Database, backupKey: Buffer) {
       );
     return structuredClone({
       app: 'streakseal',
-      version: 2,
+      version: 3,
       exportedAt,
       users: db.users,
       accounts: db.accounts,
@@ -1904,9 +1970,13 @@ export function domain(db: Database, backupKey: Buffer) {
             .map((habit) => habit.id),
         ),
       ),
-      wallet: db.wallet,
-      ticketLog: db.ticketLog,
-      gachaLog: db.gachaLog,
+      wallets: Object.fromEntries(db.users.map(({ id }) => [id, balance(id)])),
+      ticketLogs: Object.fromEntries(
+        db.users.map(({ id }) => [id, db.ticketLogs[id] ?? []]),
+      ),
+      gachaLogs: Object.fromEntries(
+        db.users.map(({ id }) => [id, db.gachaLogs[id] ?? []]),
+      ),
       supportRequests: db.supportRequests,
       checkins: serialize(db.checkins),
       freezes: serialize(db.freezes),
@@ -1924,7 +1994,7 @@ export function domain(db: Database, backupKey: Buffer) {
       !Object.hasOwn(Object.prototype, value);
     if (!object(data) || data.app !== 'streakseal')
       fail(400, 'streakseal のバックアップを指定してください。');
-    if (data.version !== 2)
+    if (data.version !== 2 && data.version !== 3)
       fail(400, 'バックアップのバージョンに対応していません。');
     const {
       users,
@@ -1934,10 +2004,7 @@ export function domain(db: Database, backupKey: Buffer) {
       cheers,
       currentUserId = 'me',
       habits,
-      wallet,
       dayOffset = 0,
-      ticketLog = [],
-      gachaLog = [],
       supportRequests = [],
     } = data;
     const capsules = restoreCapsules(
@@ -1953,7 +2020,6 @@ export function domain(db: Database, backupKey: Buffer) {
     const validWallet = (value: unknown): value is Wallet =>
       object(value) &&
       ['spins', 'freeze', 'advance', 'hint'].every((key) => count(value[key]));
-    if (!validWallet(wallet)) fail(400, 'チケットの所持数が正しくありません。');
     if (
       !Array.isArray(users) ||
       !users.every(
@@ -1970,6 +2036,25 @@ export function domain(db: Database, backupKey: Buffer) {
       typeof id === 'string' && userIds.has(id);
     if (userIds.size !== users.length || !knownUser(currentUserId))
       fail(400, 'ユーザーIDが正しくありません。');
+    function userMap<Item>(
+      source: unknown,
+      valid: (value: unknown) => value is Item,
+      message: string,
+    ): Record<string, Item> {
+      if (!object(source)) fail(400, message);
+      return Object.fromEntries(
+        Object.entries(source).map(([id, value]) => {
+          if (!knownUser(id) || !valid(value)) fail(400, message);
+          return [id, value];
+        }),
+      );
+    }
+    const legacy = data.version === 2;
+    const wallets = userMap(
+      legacy ? { me: data.wallet } : data.wallets,
+      validWallet,
+      'チケットの所持数が正しくありません。',
+    );
     if (
       !Array.isArray(accounts) ||
       !accounts.every(
@@ -2054,6 +2139,7 @@ export function domain(db: Database, backupKey: Buffer) {
             'milestone',
             'promise',
             'inherit',
+            'gift',
           ].some((type) => type === item.type) &&
           typeof item.text === 'string' &&
           date(item.date) &&
@@ -2200,31 +2286,39 @@ export function domain(db: Database, backupKey: Buffer) {
       }
       for (const id of path) checked.add(id);
     }
-    if (
-      !Array.isArray(ticketLog) ||
-      !ticketLog.every(
-        (entry: unknown): entry is Database['ticketLog'][number] =>
-          object(entry) &&
-          date(entry.date) &&
-          typeof entry.label === 'string' &&
-          ['spin', 'freeze', 'advance', 'hint'].some(
-            (value) => value === entry.ticket,
-          ),
-      )
-    )
-      fail(400, 'チケット履歴が正しくありません。');
-    if (
-      !Array.isArray(gachaLog) ||
-      !gachaLog.every(
-        (entry: unknown): entry is Database['gachaLog'][number] =>
-          object(entry) &&
-          date(entry.date) &&
-          ['freeze', 'advance', 'hint', 'again'].some(
-            (value) => value === entry.prize,
-          ),
-      )
-    )
-      fail(400, 'ガチャ履歴が正しくありません。');
+    const ticketLogs = userMap(
+      legacy
+        ? { me: data.ticketLog === undefined ? [] : data.ticketLog }
+        : data.ticketLogs,
+      (log): log is TicketEntry[] =>
+        Array.isArray(log) &&
+        log.every(
+          (entry: unknown): entry is TicketEntry =>
+            object(entry) &&
+            date(entry.date) &&
+            typeof entry.label === 'string' &&
+            ['spin', 'freeze', 'advance', 'hint'].some(
+              (value) => value === entry.ticket,
+            ),
+        ),
+      'チケット履歴が正しくありません。',
+    );
+    const gachaLogs = userMap(
+      legacy
+        ? { me: data.gachaLog === undefined ? [] : data.gachaLog }
+        : data.gachaLogs,
+      (log): log is GachaEntry[] =>
+        Array.isArray(log) &&
+        log.every(
+          (entry: unknown): entry is GachaEntry =>
+            object(entry) &&
+            date(entry.date) &&
+            ['freeze', 'advance', 'hint', 'again'].some(
+              (value) => value === entry.prize,
+            ),
+        ),
+      'ガチャ履歴が正しくありません。',
+    );
     if (
       !Array.isArray(supportRequests) ||
       !supportRequests.every(
@@ -2286,13 +2380,18 @@ export function domain(db: Database, backupKey: Buffer) {
           ...schedule(habit.frequency, weekdays),
         })),
         capsules,
-        wallet,
-        ticketLog,
+        wallets,
+        ticketLogs,
         supportRequests,
       }),
-      gachaLog: gachaLog
-        .slice(0, gachaLogLimit)
-        .map(({ date, prize }) => ({ date, prize })),
+      gachaLogs: Object.fromEntries(
+        Object.entries(gachaLogs).map(([id, log]) => [
+          id,
+          log
+            .slice(0, gachaLogLimit)
+            .map(({ date, prize }) => ({ date, prize })),
+        ]),
+      ),
       checkins: restore('checkins'),
       freezes: restore('freezes'),
       repairs: restore('repairs'),
@@ -2346,6 +2445,7 @@ export function domain(db: Database, backupKey: Buffer) {
     supportRequests,
     respondSupportRequest,
     wallet,
+    giftFreeze,
     spin,
     gachaHistory,
     createHabit,

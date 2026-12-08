@@ -279,13 +279,13 @@ it('ログイン中は自分の習慣だけを扱え、トークンによる返�
     expect(reply).not.toHaveProperty('body');
   }));
 
-it('v2バックアップでユーザー・フォロー・応援は復元し、選択は復元しない', async () => {
+it('バックアップでユーザー・フォロー・応援は復元し、選択は復元しない', async () => {
   const backup = await withActor('sora', async () => {
     await store.follow('miho');
     await store.cheer('miho-knit');
     return store.exportData();
   });
-  expect(backup.version).toBe(2);
+  expect(backup.version).toBe(3);
   await store.reset();
   await store.importData(JSON.parse(JSON.stringify(backup)));
   expect(await store.exportData()).toEqual({ ...backup, currentUserId: 'me' });

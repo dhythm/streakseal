@@ -91,6 +91,10 @@ it('旧DBの習慣と時計を保持し、ユーザーと新しい列を補う',
       INSERT INTO app_state VALUES ('dayOffset', '1'), ('settledDate', to_jsonb(CURRENT_DATE::text));
       CREATE TABLE wallet (id integer PRIMARY KEY, spins bigint NOT NULL, "freeze" bigint NOT NULL, advance bigint NOT NULL, hint bigint NOT NULL);
       INSERT INTO wallet VALUES (1, 3, 2, 1, 0);
+      CREATE TABLE wallet_log (position integer PRIMARY KEY, date text NOT NULL, ticket text NOT NULL, action text, label text NOT NULL);
+      INSERT INTO wallet_log VALUES (-1, '2025-01-01', 'hint', 'gain', '旧履歴');
+      CREATE TABLE gacha_history (position integer PRIMARY KEY, date text NOT NULL, prize text NOT NULL);
+      INSERT INTO gacha_history VALUES (-1, '2025-01-01', 'hint');
     `);
   } finally {
     await legacy.close();
@@ -102,7 +106,9 @@ it('旧DBの習慣と時計を保持し、ユーザーと新しい列を補う',
     habits: [
       { id: 'legacy', ownerId: 'me', visibility: 'public', category: 'その他' },
     ],
-    wallet: { spins: 3 },
+    wallets: { me: { spins: 3 }, aoi: { spins: 0 } },
+    ticketLogs: { me: [{ label: '旧履歴' }], aoi: [] },
+    gachaLogs: { me: [{ prize: 'hint' }], aoi: [] },
     follows: [],
     cheers: [{ habitId: 'legacy', fromUserId: 'aoi', date: '2025-01-01' }],
   });

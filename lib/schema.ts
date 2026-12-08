@@ -133,24 +133,34 @@ export const capsules = pgTable('capsules', {
 });
 const balance = () => bigint({ mode: 'number' }).notNull();
 export const wallet = pgTable('wallet', {
-  id: integer().primaryKey(),
+  userId: text().primaryKey(),
   spins: balance(),
   freeze: balance(),
   advance: balance(),
   hint: balance(),
 });
-export const walletLog = pgTable('wallet_log', {
-  position: integer().primaryKey(),
-  date: text().notNull(),
-  ticket: text().$type<Ticket>().notNull(),
-  action: text().$type<'gain' | 'use'>(),
-  label: text().notNull(),
-});
-export const gachaHistory = pgTable('gacha_history', {
-  position: integer().primaryKey(),
-  date: text().notNull(),
-  prize: text().$type<Prize>().notNull(),
-});
+export const walletLog = pgTable(
+  'wallet_log',
+  {
+    userId: text().notNull(),
+    position: integer().notNull(),
+    date: text().notNull(),
+    ticket: text().$type<Ticket>().notNull(),
+    action: text().$type<'gain' | 'use'>(),
+    label: text().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.position] })],
+);
+export const gachaHistory = pgTable(
+  'gacha_history',
+  {
+    userId: text().notNull(),
+    position: integer().notNull(),
+    date: text().notNull(),
+    prize: text().$type<Prize>().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.position] })],
+);
 export const supportRequests = pgTable('support_requests', {
   token: text().primaryKey(),
   habitId: habitId(),
@@ -193,9 +203,23 @@ export const ddl = [
   sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS "graduationRecord" jsonb`,
   sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS recipient_id text REFERENCES users DEFERRABLE INITIALLY DEFERRED`,
   sql`ALTER TABLE capsules ADD COLUMN IF NOT EXISTS reply_to_id text REFERENCES capsules DEFERRABLE INITIALLY DEFERRED`,
-  sql`CREATE TABLE IF NOT EXISTS wallet (id integer PRIMARY KEY CHECK (id = 1), spins bigint NOT NULL, "freeze" bigint NOT NULL, advance bigint NOT NULL, hint bigint NOT NULL)`,
-  sql`CREATE TABLE IF NOT EXISTS wallet_log (position integer PRIMARY KEY, date text NOT NULL, ticket text NOT NULL, action text, label text NOT NULL)`,
-  sql`CREATE TABLE IF NOT EXISTS gacha_history (position integer PRIMARY KEY, date text NOT NULL, prize text NOT NULL)`,
+  sql`CREATE TABLE IF NOT EXISTS wallet ("userId" text PRIMARY KEY, spins bigint NOT NULL, "freeze" bigint NOT NULL, advance bigint NOT NULL, hint bigint NOT NULL)`,
+  sql`CREATE TABLE IF NOT EXISTS wallet_log ("userId" text NOT NULL, position integer NOT NULL, date text NOT NULL, ticket text NOT NULL, action text, label text NOT NULL, PRIMARY KEY ("userId", position))`,
+  sql`CREATE TABLE IF NOT EXISTS gacha_history ("userId" text NOT NULL, position integer NOT NULL, date text NOT NULL, prize text NOT NULL, PRIMARY KEY ("userId", position))`,
+  sql`DO $$ BEGIN
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'wallet' AND column_name = 'id') THEN
+      ALTER TABLE wallet DROP COLUMN id, ADD COLUMN "userId" text DEFAULT 'me' PRIMARY KEY;
+      ALTER TABLE wallet ALTER COLUMN "userId" DROP DEFAULT;
+    END IF;
+  END $$`,
+  ...['wallet_log', 'gacha_history'].map((name) =>
+    sql.raw(`DO $$ BEGIN
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = '${name}' AND column_name = 'userId') THEN
+      ALTER TABLE ${name} DROP CONSTRAINT ${name}_pkey, ADD COLUMN "userId" text NOT NULL DEFAULT 'me', ADD PRIMARY KEY ("userId", position);
+      ALTER TABLE ${name} ALTER COLUMN "userId" DROP DEFAULT;
+    END IF;
+  END $$`),
+  ),
   sql`CREATE TABLE IF NOT EXISTS support_requests (token text PRIMARY KEY, "habitId" text NOT NULL REFERENCES habits DEFERRABLE INITIALLY DEFERRED, position integer NOT NULL, note text NOT NULL, "createdDate" text NOT NULL, status text, "capsuleId" text)`,
   sql`CREATE TABLE IF NOT EXISTS app_state (key text PRIMARY KEY, value jsonb NOT NULL)`,
 ];

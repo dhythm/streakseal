@@ -182,16 +182,18 @@ export default function seed(
         capsuleId: null,
       },
     ],
-    wallet: { spins: 1, freeze: 2, advance: 1, hint: 1 },
-    gachaLog: [],
-    ticketLog: [
-      {
-        date: date(-21),
-        action: 'use',
-        ticket: 'freeze',
-        label: '英語の勉強の欠けをカバー',
-      },
-    ],
+    wallets: { me: { spins: 1, freeze: 2, advance: 1, hint: 1 } },
+    gachaLogs: {},
+    ticketLogs: {
+      me: [
+        {
+          date: date(-21),
+          action: 'use',
+          ticket: 'freeze',
+          label: '英語の勉強の欠けをカバー',
+        },
+      ],
+    },
     capsules: [
       capsule(
         'letter-a',
